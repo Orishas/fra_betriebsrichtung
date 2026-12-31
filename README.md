@@ -96,8 +96,14 @@ with Tab, move along its row with the arrow keys and close details with Escape.
 
 Select a day or its noise total to inspect exact intervals. In compact mode,
 select the date below the bar. Dates and segments scroll together on narrow
-cards. Intervals crossing midnight show both dates. Totals reflect covered time, including the
-current period when available. A lower bound (≥) excludes transitions and
+cards. The selected interval stays highlighted across refreshes while its
+interval is still available. Intervals crossing midnight show both dates.
+
+With `include_current` enabled, confirmed operation takes precedence from
+its reported start up to the latest current sensor update. Forecasts still cover future intervals and
+earlier periods without observations. For example, four confirmed hours of
+noise plus nine forecast hours give a total of 13 hours. This is an estimate
+based on operating direction, not a noise measurement. A lower bound (≥) excludes transitions and
 missing data. An unknown total means no noise is confirmed in incomplete data.
 Times follow the browser calendar, including daylight saving changes.
 
@@ -304,9 +310,10 @@ Run this action without parameters to fetch fresh data. Set
 `response_variable` in an automation to read these fields.
 
 - `current_direction`
-- `forecast_direction`
+- `forecast_direction` — the next timed direction or the last active interval
+  until it ends, matching the forecast sensor for timed forecasts
 - `noise_active`
-- `next_noise_slot`
+- `next_noise_slot` — only a matching interval starting now or later
 - `source`
 - `last_update`
 
@@ -410,6 +417,11 @@ The fallback source is used when primary data is incomplete or unavailable,
 including when the primary page provides only a summary or all intervals have
 ended. An expired fallback forecast is discarded too. A final active slot
 can still be displayed without generating a new start or warning.
+
+The parser accepts German and English month names for the reported start.
+If the embedded forecast graph is malformed, the integration keeps a valid
+current direction, records the graph error in diagnostics and tries the
+fallback for timed intervals.
 
 The fallback estimates future operating direction from wind data. It cannot
 confirm the current direction. The integration skips weak tendencies and

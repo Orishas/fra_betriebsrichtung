@@ -299,3 +299,44 @@ def test_elapsed_duration_across_both_clock_changes(monkeypatch) -> None:
     ):
         _patch_now(monkeypatch, datetime(2026, month, day, 4, tzinfo=BERLIN))
         assert parser._parse_current_since_start(label)[1] == expected
+
+
+def test_localized_current_start(monkeypatch):
+    _patch_now(monkeypatch, datetime(2026, 12, 31, 14, tzinfo=BERLIN))
+    for month, labels in enumerate(
+        (
+            "Jan January Januar",
+            "Feb February Februar",
+            "Mar March Mär März Mrz",
+            "Apr April",
+            "May Mai",
+            "Jun June Juni",
+            "Jul July Juli",
+            "Aug August",
+            "Sep Sept September",
+            "Oct October Okt Oktober",
+            "Nov November",
+            "Dec December Dez Dezember",
+        ),
+        1,
+    ):
+        for label in labels.split():
+            start, minutes = parser._parse_current_since_start(
+                f"25. {label}., 18.07 Uhr"
+            )
+            assert start == datetime(2026, month, 25, 18, 7, tzinfo=BERLIN).isoformat()
+            assert minutes > 0
+
+
+def test_bad_graph_preserves_observation():
+    for graph in (
+        "{",
+        "[]",
+        '{"periods":{}}',
+        '{"periods":[{"date":9999999999999,"state":1}]}',
+    ):
+        data = parse_umwelthaus(f"""<figure class="br-display-br"><h4>BR 25</h4></figure>
+          <div class="brp-graph" data-graph='{graph}'></div>""")
+        assert data.current_direction == DIRECTION_BR25
+        assert not data.forecast_slots
+        assert data.errors

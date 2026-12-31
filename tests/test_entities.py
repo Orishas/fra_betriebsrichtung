@@ -13,6 +13,7 @@ from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.fra_betriebsrichtung import (
     _async_handle_refresh,
+    _refresh_response,
     async_setup,
 )
 from custom_components.fra_betriebsrichtung.binary_sensor import (
@@ -582,5 +583,9 @@ def test_last_active_forecast_stays_visible_without_a_future_start(monkeypatch):
     assert "next_slot" not in forecast.extra_state_attributes
     assert first_forecast_slot(data) is None
     assert next_noise_slot(data, DIRECTION_BR07) is None
+    response = _refresh_response(data, DIRECTION_BR07)
+    assert response["forecast_direction"] == forecast.native_value
+    assert response["next_noise_slot"] is None
     _patch_entity_now(monkeypatch, MIDDAY_NOW.replace(hour=14))
     assert not forecast.available
+    assert _refresh_response(data, DIRECTION_BR07)["forecast_direction"] is None
