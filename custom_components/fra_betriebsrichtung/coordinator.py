@@ -20,6 +20,7 @@ from .const import (
 )
 from .entity import configured_noise_direction, configured_warning_minutes
 from .events import FraEvents
+from .history import DirectionHistory
 from .models import FraBetriebsrichtungData, SourceHealth
 from .parser import (
     merge_data,
@@ -55,6 +56,7 @@ class FraBetriebsrichtungCoordinator(DataUpdateCoordinator[FraBetriebsrichtungDa
             always_update=False,
         )
         self._session = session
+        self.history = DirectionHistory(hass, entry.entry_id)
         self.events = FraEvents(
             hass, configured_noise_direction(entry), configured_warning_minutes(entry)
         )
@@ -89,8 +91,10 @@ class FraBetriebsrichtungCoordinator(DataUpdateCoordinator[FraBetriebsrichtungDa
             fallback = fallback.usable_at(dt_util.now())
         data = merge_data(primary, fallback)
         if data is not None and data.has_any_data:
+            now = dt_util.now()
             data = replace(
                 data,
+                observed_periods=await self.history.async_record(data, now),
                 health=SourceHealth(
                     primary_ok=primary is not None and primary.has_any_data,
                     fallback_ok=(
@@ -100,11 +104,11 @@ class FraBetriebsrichtungCoordinator(DataUpdateCoordinator[FraBetriebsrichtungDa
                     ),
                     fallback_used=(primary is None and fallback is not None)
                     or data.fallback_used,
-                    last_success=dt_util.now().isoformat(),
+                    last_success=now.isoformat(),
                     errors=tuple(errors),
                 ),
             )
-            self.events.update(self.data, data, dt_util.now())
+            self.events.update(self.data, data, now)
             return data
 
         message = "; ".join(errors) if errors else "No usable operating direction data"

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
+from itertools import zip_longest
 
 from homeassistant.core import HomeAssistant
 
@@ -14,7 +15,12 @@ from .const import (
     EVENT_NOISE_WARNING,
     EVENT_SOURCE_CHANGED,
 )
-from .entity import first_forecast_slot, noise_warning, slot_start_datetime
+from .entity import (
+    first_forecast_slot,
+    next_noise_slot,
+    noise_warning,
+    slot_start_datetime,
+)
 from .models import FraBetriebsrichtungData
 from .parser import normalize_direction
 
@@ -22,6 +28,59 @@ from .parser import normalize_direction
 def _summary_direction(data: FraBetriebsrichtungData) -> str | None:
     """Ignore publication timestamps and introductory text when comparing forecasts."""
     return None if data.forecast_slots else normalize_direction(data.forecast_summary)
+
+
+def _forecast_change(
+    previous: FraBetriebsrichtungData,
+    data: FraBetriebsrichtungData,
+    now: datetime,
+    noise: str,
+) -> dict | None:
+    """Compare remaining coverage at one instant, preserving original payloads."""
+    instant = now.astimezone(UTC)
+
+    def remaining(snapshot):
+        for slot in snapshot.forecast_slots:
+            if (bounds := slot.bounds()) and bounds[1] > instant:
+                yield (max(instant, bounds[0]), bounds[1], slot.direction), slot
+
+    for old, new in zip_longest(remaining(previous), remaining(data)):
+        if old and new and old[0] == new[0]:
+            continue
+        # A gap can open or close in the middle of otherwise identical slots.
+        if old and new:
+            if old[0][1] <= new[0][0]:
+                new = None
+            elif new[0][1] <= old[0][0]:
+                old = None
+        before = old[1].direction if old else None
+        after = new[1].direction if new else None
+        if not old:
+            kind = "added"
+        elif not new:
+            kind = "removed"
+        elif before != after:
+            kind = "direction"
+        else:
+            kind = "timing"
+        return {
+            "change_type": kind,
+            "first_changed_slot": (new or old)[1].as_dict(),
+            "previous_direction": before,
+            "new_direction": after,
+            "affects_next_noise": next_noise_slot(previous, noise, now)
+            != next_noise_slot(data, noise, now),
+        }
+
+    if _summary_direction(previous) != _summary_direction(data):
+        return {
+            "change_type": "summary",
+            "first_changed_slot": None,
+            "previous_direction": _summary_direction(previous),
+            "new_direction": _summary_direction(data),
+            "affects_next_noise": False,
+        }
+    return None
 
 
 class FraEvents:
@@ -75,12 +134,11 @@ class FraEvents:
                         "last_update": data.last_update,
                     },
                 )
-            if previous.forecast_slots != data.forecast_slots or _summary_direction(
-                previous
-            ) != _summary_direction(data):
+            if change := _forecast_change(previous, data, now, self._noise):
                 self._fire(
                     EVENT_FORECAST_CHANGED,
                     {
+                        **change,
                         "old_slots": [
                             slot.as_dict() for slot in previous.forecast_slots
                         ],

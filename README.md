@@ -99,12 +99,22 @@ select the date below the bar. Dates and segments scroll together on narrow
 cards. The selected interval stays highlighted across refreshes while its
 interval is still available. Intervals crossing midnight show both dates.
 
-With `include_current` enabled, confirmed operation takes precedence from
-its reported start up to the latest current sensor update. Forecasts still cover future intervals and
-earlier periods without observations. For example, four confirmed hours of
-noise plus nine forecast hours give a total of 13 hours. This is an estimate
-based on operating direction, not a noise measurement. A lower bound (≥) excludes transitions and
-missing data. An unknown total means no noise is confirmed in incomplete data.
+With `include_current` enabled, confirmed periods take precedence over
+forecasts. Day details separate confirmed noise hours from hours based on
+forecasts. Four confirmed hours plus nine forecast hours give 13 hours.
+This estimate uses operating direction. It does not measure sound levels.
+A lower bound (≥) excludes transitions and gaps. If coverage is incomplete
+and no noise is known, the total remains open.
+
+The integration keeps up to seven days of dated observations in local Home
+Assistant storage. They survive direction changes and restarts. Removing
+the entry removes its history store. Earlier switches cannot be reconstructed
+from the current direction alone. Unobserved time can still use a forecast
+where available. A source outage never extends an observation on its own.
+Set `include_current: false` for forecast data alone.
+
+The headline flags active transitions, conflicts and gaps. A countdown
+requires continuous coverage up to the expected change.
 Times follow the browser calendar, including daylight saving changes.
 
 The aircraft diagram is schematic. The progress bar shows elapsed time from
@@ -154,7 +164,7 @@ show_hero: false
 | `show_legend` | boolean | `true` | Colour legend |
 | `show_now` | boolean | `true` | Current-time marker |
 | `show_footer` | boolean | `true` | Source and update time |
-| `include_current` | boolean | `true` | Extend the timeline back to when the current direction started |
+| `include_current` | boolean | `true` | Include the current and previously observed periods |
 | `noise_direction` | `auto` \| `BR 07` \| `BR 25` | `auto` | Override the direction for this card only |
 | `forecast_entity` | entity id | auto | Forecast sensor |
 | `direction_entity` | entity id | auto | Current direction sensor |
@@ -220,8 +230,8 @@ Assistant or the integration is removed and added again.
 
 | Entity | Attributes |
 | --- | --- |
-| `sensor.fra_betriebsrichtung_current_direction` | `label`, `current_since_start`, `current_duration_minutes`, `source`, `last_update` |
-| `sensor.fra_betriebsrichtung_forecast` | `next_slot`, `slots`, `source`, `last_update` |
+| `sensor.fra_betriebsrichtung_current_direction` | `label`, `current_since_start`, `current_duration_minutes`, `observed_periods`, `source`, `last_update` |
+| `sensor.fra_betriebsrichtung_forecast` | `next_slot`, `slots`, `observed_periods` (when current data is missing), `source`, `last_update` |
 | `sensor.fra_betriebsrichtung_next_aircraft_noise` | `noise_direction`, `direction`, `from`, `to`, `date`, `end`, `source`, `last_update` |
 | `binary_sensor.fra_betriebsrichtung_aircraft_noise` | `noise_direction`, `current_direction`, `source`, `last_update` |
 | `binary_sensor.fra_betriebsrichtung_aircraft_noise_warning` | `warning_minutes`, `starts_in_minutes`, `noise_direction`, `next_slot`, `source`, `last_update` |
@@ -279,6 +289,14 @@ intermediate changes or their exact times.
 | `fra_betriebsrichtung_noise_warning` | The next matching slot enters the warning window while the current direction is known and quiet | `current_direction`, `noise_direction`, `warning_minutes`, `starts_in_minutes`, `next_slot`, `source`, `last_update` |
 | `fra_betriebsrichtung_forecast_changed` | Forecast slots change, appear or disappear, or the direction in a summary-only forecast changes | `old_slots`, `new_slots`, `old_summary_direction`, `new_summary_direction`, `source`, `last_update` |
 | `fra_betriebsrichtung_source_changed` | The source or combination of sources supplying usable data changes | `old_source`, `new_source`, `fallback_used`, `last_update` |
+
+Since v0.7.4, `forecast_changed` ignores expired intervals and a moving
+start within the active slot. It still reports future schedule changes
+and gaps. The original slot lists remain available. Additional fields are
+`change_type` (`added`, `removed`, `timing`, `direction` or `summary`),
+`first_changed_slot`, `previous_direction`, `new_direction` and
+`affects_next_noise`. For summary changes the slot is null. The flag compares
+the next matching forecast interval for your configured noise direction.
 
 Noise refers to your integration setting, independent of dashboard overrides.
 Start and end events reflect the confirmed operating direction.
@@ -425,7 +443,15 @@ fallback for timed intervals.
 
 The fallback estimates future operating direction from wind data. It cannot
 confirm the current direction. The integration skips weak tendencies and
-readings with wind speeds below 3 kn. These intervals appear as gaps.
+readings with wind speeds below 3 kn. Missing or non-finite wind data,
+tendencies outside −100 to 100 and conflicting directions at the same
+timestamp leave gaps. Both sources are ordered by UTC time before building
+intervals. Equal samples at the same time count once.
+
+The [daily source check](.github/workflows/live-sources.yml) runs separately
+from pull request checks at 06:17 UTC. It can also be started manually in
+Actions. With the test dependencies installed, run
+`python -m scripts.check_sources` from the repository root.
 
 ## Troubleshooting
 

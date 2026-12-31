@@ -24,6 +24,7 @@ from .entity import (
     next_noise_slot,
 )
 from .frontend import async_register_card
+from .history import DirectionHistory
 from .models import FraBetriebsrichtungData
 
 PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR]
@@ -67,6 +68,7 @@ async def async_setup_entry(
         entry,
         async_get_clientsession(hass),
     )
+    await coordinator.history.async_load()
     # Keep async_refresh here so entities are created as unavailable when
     # both public sources are temporarily unreachable during setup.
     await coordinator.async_refresh()
@@ -95,6 +97,13 @@ async def async_unload_entry(
 ) -> bool:
     """Unload a config entry."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(
+    hass: HomeAssistant, entry: FraBetriebsrichtungConfigEntry
+) -> None:
+    """Remove local observations when the config entry is deleted."""
+    await DirectionHistory(hass, entry.entry_id).store.async_remove()
 
 
 async def _async_update_listener(

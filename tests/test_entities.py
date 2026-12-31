@@ -589,3 +589,45 @@ def test_last_active_forecast_stays_visible_without_a_future_start(monkeypatch):
     _patch_entity_now(monkeypatch, MIDDAY_NOW.replace(hour=14))
     assert not forecast.available
     assert _refresh_response(data, DIRECTION_BR07)["forecast_direction"] is None
+
+
+def test_reordered_duplicates_keep_earliest_warning():
+    events, calls = _tracker()
+    data = _data()
+    first, second = _slots()
+    messy = replace(data, forecast_slots=(second, first, first)).usable_at(EARLY_NOW)
+    assert messy.forecast_slots == (first, second)
+    events.update(None, messy, EARLY_NOW.replace(hour=4))
+    events.check_warning(messy, EARLY_NOW)
+    assert calls[0][1]["starts_in_minutes"] == 45
+
+
+def test_moving_start_does_not_hide_real_changes():
+    events, calls = _tracker()
+    first, second = _slots()
+    data = _data()
+    events.update(None, data, MIDDAY_NOW)
+    moved = replace(first, start="11:00", start_iso="2026-04-22T11:00:00+02:00")
+    revised = replace(data, forecast_slots=(moved, second))
+    events.update(data, revised, MIDDAY_NOW)
+    assert not calls
+    changed = replace(second, direction=DIRECTION_BR07)
+    events.update(revised, replace(data, forecast_slots=(moved, changed)), MIDDAY_NOW)
+    assert calls[0][0] == EVENT_FORECAST_CHANGED
+    assert calls[0][1]["new_direction"] == DIRECTION_BR07
+    assert calls[0][1]["previous_direction"] == DIRECTION_BR25
+    assert calls[0][1]["affects_next_noise"] is True
+
+
+def test_forecast_event_ignores_expiry_but_reports_new_gaps():
+    events, calls = _tracker()
+    data = _data()
+    first, second = _slots()
+    only_second = replace(data, forecast_slots=(second,))
+    events.update(data, only_second, AFTERNOON_NOW.replace(hour=15))
+    assert not calls
+    events.update(data, only_second, MIDDAY_NOW)
+    assert calls[-1][1]["change_type"] == "removed"
+    assert calls[-1][1]["first_changed_slot"] == first.as_dict()
+    events.update(only_second, data, MIDDAY_NOW)
+    assert calls[-1][1]["change_type"] == "added"

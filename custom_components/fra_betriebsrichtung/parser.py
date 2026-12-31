@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -150,32 +151,43 @@ def _brp_slots(chart: dict[str, Any]) -> tuple[ForecastSlot, ...]:
         winds = []
 
     positive, negative = axis
-    slots: list[ForecastSlot] = []
-    count = min(len(labels), len(values))
-    for index in range(count):
-        start = _datetime_from_fallback_label(labels[index])
+    points = []
+    for index, label in enumerate(labels):
+        start = _datetime_from_fallback_label(label)
         if start is None:
             continue
-        end = (
-            _datetime_from_fallback_label(labels[index + 1])
-            if index + 1 < count
-            else (start.astimezone(UTC) + timedelta(hours=BRP_SLOT_HOURS)).astimezone(
-                AIRPORT_TZ
-            )
-        )
-        if end is None or end <= start:
-            continue
-
         wind = winds[index] if index < len(winds) else None
-        direction = _brp_direction(values[index], wind, positive, negative)
-        if direction is None:
-            # Not meaningful — leave a gap rather than reporting a
-            # direction the source cannot support.
-            continue
+        value = values[index] if index < len(values) else None
+        points.append((start, _brp_direction(value, wind, positive, negative)))
+    return _ordered_slots(points, BRP_SLOT_HOURS, merge=True)
 
+
+def _ordered_slots(
+    points: list[tuple[datetime, str | None]], hours: int, *, merge: bool = False
+) -> tuple[ForecastSlot, ...]:
+    """Resolve boundaries before deriving ends. Conflicts leave gaps."""
+    grouped: dict[datetime, set[str | None]] = {}
+    for stamp, direction in points:
+        grouped.setdefault(stamp.astimezone(UTC), set()).add(direction)
+    times = sorted(grouped)
+    slots: list[ForecastSlot] = []
+    for index, stamp in enumerate(times):
+        directions = grouped[stamp]
+        if len(directions) != 1:
+            continue
+        direction = next(iter(directions))
+        if direction is None:
+            continue
+        start = stamp.astimezone(AIRPORT_TZ)
+        limit = stamp + timedelta(hours=hours)
+        # Missing samples must not extend an adjacent prediction indefinitely.
+        end = (
+            min(times[index + 1], limit) if index + 1 < len(times) else limit
+        ).astimezone(AIRPORT_TZ)
         previous = slots[-1] if slots else None
         if (
-            previous is not None
+            merge
+            and previous is not None
             and previous.direction == direction
             and previous.end_iso == start.isoformat()
         ):
@@ -206,18 +218,17 @@ def _brp_direction(
     negative: str,
 ) -> str | None:
     """Map a tendency value onto a direction, or None when it is too weak."""
+    if isinstance(value, bool) or isinstance(wind, bool):
+        return None
     try:
         numeric_value = float(value)
-    except (TypeError, ValueError):
+        speed = float(wind)
+    except (TypeError, ValueError, OverflowError):
         return None
-    if abs(numeric_value) < BRP_MIN_CONFIDENCE:
+    if not BRP_MIN_CONFIDENCE <= abs(numeric_value) <= 100:
         return None
-    if wind is not None:
-        try:
-            if float(wind) < BRP_MIN_WIND_KN:
-                return None
-        except (TypeError, ValueError):
-            pass
+    if not math.isfinite(speed) or speed < BRP_MIN_WIND_KN:
+        return None
     return positive if numeric_value > 0 else negative
 
 
@@ -377,34 +388,13 @@ def _parse_umwelthaus_slots(soup: BeautifulSoup) -> tuple[ForecastSlot, ...]:
     if not isinstance(periods, list):
         raise TypeError("Invalid forecast periods")
 
-    slots: list[ForecastSlot] = []
-    for index, period in enumerate(periods):
+    points = []
+    for period in periods:
         if not isinstance(period, dict):
             continue
-        start_dt = _period_datetime(period)
-        if start_dt is None:
-            continue
-        end_dt = (
-            _period_datetime(periods[index + 1])
-            if index + 1 < len(periods) and isinstance(periods[index + 1], dict)
-            else (start_dt.astimezone(UTC) + timedelta(hours=8)).astimezone(AIRPORT_TZ)
-        )
-        if end_dt is None:
-            continue
-        direction = _direction_from_period(period)
-        if direction is None:
-            continue
-        slots.append(
-            ForecastSlot(
-                start=start_dt.strftime("%H:%M"),
-                end=end_dt.strftime("%H:%M"),
-                direction=direction,
-                date=start_dt.date().isoformat(),
-                start_iso=start_dt.isoformat(),
-                end_iso=end_dt.isoformat(),
-            )
-        )
-    return tuple(slots)
+        if stamp := _period_datetime(period):
+            points.append((stamp, _direction_from_period(period)))
+    return _ordered_slots(points, 8)
 
 
 def _period_datetime(period: dict[str, Any]) -> datetime | None:

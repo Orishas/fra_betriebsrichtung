@@ -5,7 +5,7 @@
  * automatically as a Lovelace resource. No build step, no dependencies.
  */
 
-const CARD_VERSION = "0.7.3";
+const CARD_VERSION = "0.7.4";
 const MINUTE_MS = 60000;
 const DAY_MS = 86400000;
 
@@ -664,11 +664,37 @@ class FraBetriebsrichtungCard extends HTMLElement {
       }
     }
 
+    const history =
+      current?.attributes.observed_periods ??
+      forecast?.attributes.observed_periods;
+    if (this._config.include_current && Array.isArray(history)) {
+      for (const period of history) {
+        const start = parseDate(period?.start);
+        const end = parseDate(period?.end);
+        if (
+          !start ||
+          !end ||
+          start >= end ||
+          end > now ||
+          !["BR 07", "BR 25"].includes(period.direction)
+        )
+          continue;
+        intervals.push({
+          start,
+          end,
+          direction: period.direction,
+          kind: classifyDirection(period.direction, noiseDirection),
+          current: true,
+        });
+      }
+    }
+
     // A conflicting overlap is unknown, even when both sources look valid.
     const boundaries = [
       ...new Set(intervals.flatMap((t) => [+t.start, +t.end])),
     ].sort((a, b) => a - b);
     const normalized = [];
+    this._confirmedNoise = [];
     for (let i = 1; i < boundaries.length; i++) {
       const left = boundaries[i - 1],
         right = boundaries[i];
@@ -680,6 +706,8 @@ class FraBetriebsrichtungCard extends HTMLElement {
       const source =
         covering.find((t) => t.current) ??
         (kinds.size === 1 ? covering[0] : { kind: "gap" });
+      if (source.current && source.kind === "noise")
+        this._confirmedNoise.push([left, right]);
       const previous = normalized.at(-1);
       if (
         previous &&
@@ -799,6 +827,13 @@ class FraBetriebsrichtungCard extends HTMLElement {
         0,
       ) / MINUTE_MS;
     const noise = duration("noise");
+    const confirmed = (this._confirmedNoise ?? []).reduce(
+      (minutes, [left, right]) =>
+        minutes +
+        Math.max(0, Math.min(dayEnd, right) - Math.max(dayStart, left)) /
+          MINUTE_MS,
+      0,
+    );
     const unknown = duration("mixed") + duration("gap");
     const total =
       unknown && !noise
@@ -827,6 +862,7 @@ class FraBetriebsrichtungCard extends HTMLElement {
     const detail = `<section class="periods" id="day-${dayStart}" aria-label="${date}" ${this._openDay === dayStart ? "" : "hidden"}>
       <strong>${date}</strong><ul>${list}</ul>
       ${summary ? `<strong>${summary}</strong>` : ""}
+      ${summary && confirmed > 0 ? `<div>${localeText(hass, "Bestätigt", "Confirmed")} · ${formatDuration(confirmed)}</div><div>${localeText(hass, "Aus Prognose", "From forecast")} · ${formatDuration(noise - confirmed)}</div>` : ""}
       ${unknown ? `<div>${localeText(hass, "Offen durch Wechsel oder Datenlücken", "Uncertain due to changes or gaps")} · ${formatDuration(unknown)}</div>` : ""}
       ${dayEnd - dayStart !== DAY_MS ? `<div>${localeText(hass, "Zeitumstellung", "Clock change")} · ${(dayEnd - dayStart) / 3600000} h</div>` : ""}
       </section>`;
@@ -944,40 +980,48 @@ class FraBetriebsrichtungCard extends HTMLElement {
       : localeText(hass, "Ostbetrieb", "Eastbound");
     const changed = valid && this._previous && this._previous !== direction;
     this._previous = valid ? direction : null;
-    const conflict = timeline.some(
-      (t) =>
-        t.start <= now &&
-        now < t.end &&
-        ["noise", "quiet"].includes(t.kind) &&
-        t.kind !== kind,
-    );
-    const change = timeline.find(
-      (t) => t.start > now && t.kind !== "gap" && t.kind !== kind,
-    );
+    const active = timeline.find((t) => t.start <= now && now < t.end);
+    const conflict =
+      active &&
+      ["noise", "quiet"].includes(active.kind) &&
+      active.kind !== kind;
+    const transition = active?.kind === "mixed";
+    const gap = !active || active.kind === "gap";
+    const next = timeline.find((t) => t.start > now && t.kind !== kind);
+    const change =
+      !transition && !gap && !conflict && next?.kind !== "gap" ? next : null;
     const hasForecast = timeline.some(
       (t) => !t.current && t.end > now && t.kind !== "gap",
     );
-    const uninterrupted =
-      change &&
-      timeline.some((t) => t.start <= now && now < t.end && t.kind === kind) &&
-      !timeline.some(
-        (t) => t.end > now && t.start < change.start && t.kind !== kind,
-      );
     const progress =
-      start && start < now && uninterrupted
+      start && start < now && change
         ? (100 * (now - start)) / (change.start - start)
         : null;
-    const headline =
-      conflict && !change
-        ? localeText(hass, "Wechselzeit offen", "Change time unknown")
-        : change
-          ? localize(
-              hass,
-              { noise: "noiseFrom", quiet: "quietFrom", mixed: "mixedFrom" }[
-                change.kind
-              ],
-            )
-          : localize(hass, hasForecast ? "noChange" : "noForecast");
+    const headline = transition
+      ? localeText(
+          hass,
+          "Betriebsrichtung im Übergang",
+          "Direction in transition",
+        )
+      : gap && hasForecast
+        ? localeText(
+            hass,
+            "Prognose derzeit offen",
+            "Current forecast uncertain",
+          )
+        : conflict
+          ? localeText(hass, "Wechselzeit offen", "Change time unknown")
+          : change
+            ? localize(
+                hass,
+                { noise: "noiseFrom", quiet: "quietFrom", mixed: "mixedFrom" }[
+                  change.kind
+                ],
+              )
+            : hasForecast &&
+                timeline.some((t) => t.kind === "gap" && t.end > now)
+              ? localeText(hass, "Prognose mit Lücken", "Gaps in forecast")
+              : localize(hass, hasForecast ? "noChange" : "noForecast");
     const relative = change
       ? formatDuration((change.start - now) / MINUTE_MS)
       : "";
@@ -997,7 +1041,7 @@ class FraBetriebsrichtungCard extends HTMLElement {
           ? `<div class="outlook">
       ${conflict ? `<div class="mismatch">${localeText(hass, "Aktueller Betrieb weicht von der Prognose ab.", "Current direction differs from forecast.")}</div>` : ""}
       <div class="prediction"><span>${headline}</span>${change ? `<b>${phaseText(hass, change, now)}</b>` : ""}</div>
-      ${change ? `<div class="remaining">${uninterrupted && kind === "quiet" && change.kind === "noise" ? localeText(hass, "Noch ruhig für", "Quiet for another") : "In"} ${relative}</div>` : ""}
+      ${change ? `<div class="remaining">${kind === "quiet" && change.kind === "noise" ? localeText(hass, "Noch ruhig für", "Quiet for another") : "In"} ${relative}</div>` : ""}
       ${progress !== null && this._config.show_progress ? `<div class="progress" aria-hidden="true"><i class="${kind}" style="width:${progress}%"></i></div>` : ""}
       </div>`
           : ""

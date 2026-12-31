@@ -92,6 +92,13 @@ try {
     assert.match(await card.locator(".hero").innerText(), /Ostbetrieb/);
     await page.click("#theme");
     await snap("east");
+    await card.locator(".day").first().click();
+    const details = card.locator(".periods").first();
+    assert.match(await details.innerText(), /Bestätigt/);
+    assert.match(await details.innerText(), /Aus Prognose/);
+    await audit();
+    await snap("history");
+    await card.locator(".day").first().click();
     await page.click("#layout");
     await audit();
     await snap("compact");
