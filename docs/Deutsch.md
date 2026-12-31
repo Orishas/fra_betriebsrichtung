@@ -65,13 +65,26 @@ type: custom:fra-betriebsrichtung-card
   Fluglärm. Wechsel und Lücken bleiben offen. „Offen“ ist keine Zusage,
   dass der Tag ruhig bleibt. Mit `include_current: true` zählt vom gemeldeten
   Beginn bis zum letzten Update des Richtungssensors die bestätigte
-  Betriebsrichtung. Für die Zukunft und für
-  frühere Zeiten ohne Beobachtung zählt die Prognose. Vier bestätigte und
+  Betriebsrichtung. Die Tagesdetails zeigen bestätigte Stunden und den
+  Prognoseanteil getrennt, sobald Fluglärm bestätigt ist. Für Zeiten ohne
+  Beobachtung zählt die Prognose, sofern vorhanden. Vier bestätigte und
   neun erwartete Stunden ergeben zum Beispiel 13 Stunden. Die Bilanz beruht
   auf der Betriebsrichtung und misst keinen Schallpegel.
 - **Fortschritt** — Der Balken erscheint, wenn der Beginn der aktuellen
   Betriebsrichtung bekannt ist und die Prognose bis zum Wechsel durchgehend
   vorliegt. Die Landebahnen sind schematisch dargestellt.
+
+Ab v0.7.4 speichert die Integration bis zu sieben Tage bestätigter Zeiträume
+lokal in Home Assistant. Sie bleiben nach einem Wechsel und einem Neustart
+erhalten. Beim Entfernen der Integration wird ihr eigener Verlauf gelöscht.
+Das Attribut `observed_periods` enthält Beginn, Ende und Richtung. Es steht
+am Richtungssensor oder bei fehlenden Ist-Daten am Prognosesensor.
+Frühere Wechsel lassen sich ohne Beobachtungen nicht rekonstruieren.
+Mit `include_current: false` siehst du ausschließlich die Prognose.
+
+Bei einem laufenden Übergang, einer Lücke oder widersprüchlichen Daten
+zeigt die Karte die Unsicherheit an. Einen Countdown gibt es nur bei
+durchgehender Prognose bis zum Wechsel.
 
 So erhältst du eine kompakte Karte für drei Tage ohne großen Statusbereich.
 
@@ -124,6 +137,15 @@ Reaktion auf eine Änderung. Die fünf zusätzlichen Events gibt es ab v0.7.1.
 | `fra_betriebsrichtung_noise_warning` | Bei ruhigem Betrieb fällt ein passender Start in deine Vorwarnzeit. `starts_in_minutes` enthält den verbleibenden Vorlauf. |
 | `fra_betriebsrichtung_forecast_changed` | Zeitfenster ändern sich, erscheinen oder entfallen. Bei reiner Textprognose zählt die erkannte Richtung. |
 | `fra_betriebsrichtung_source_changed` | Die verwendete Quelle oder Quellenkombination wechselt. `fallback_used` zeigt, ob die Ersatzquelle Daten beigetragen hat. |
+
+Das Event `forecast_changed` ignoriert abgelaufene Abschnitte und einen
+mitwandernden Beginn des laufenden Zeitfensters. Änderungen der Zukunft
+und Prognoselücken bleiben relevant. `change_type` unterscheidet Ergänzung
+(`added`), Wegfall (`removed`), Zeitänderung (`timing`), Richtungsänderung
+(`direction`) und Textprognose (`summary`). `first_changed_slot` enthält das
+erste betroffene Zeitfenster, bei Textprognosen `null`. `previous_direction`
+und `new_direction` zeigen die Richtungen. `affects_next_noise` gibt an, ob
+sich der nächste passende Fluglärmabschnitt geändert hat.
 
 **Beispiel mit BR 07 und 60 Minuten Vorwarnzeit**
 
@@ -211,6 +233,12 @@ actions:
 ```
 
 ## Fehlersuche
+
+Beide Quellen werden zeitlich sortiert. Doppelte Messpunkte zählen einmal.
+Widersprüchliche Werte zur selben Zeit, fehlende oder ungültige Windwerte
+und Tendenzen außerhalb von −100 bis 100 führen zu Prognoselücken.
+Ein [separater GitHub-Test](../.github/workflows/live-sources.yml) prüft
+beide öffentlichen Seiten täglich um 06:17 UTC.
 
 Die Integration ruft alle 30 Minuten die
 [Umwelthaus-Prognose](https://www.umwelthaus.org/fluglaerm/anwendungen-service/aktuelle-betriebsrichtung-und-prognose/)

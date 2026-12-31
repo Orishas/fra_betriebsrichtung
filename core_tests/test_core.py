@@ -1,6 +1,7 @@
 """Integration checks with real HA Core, isolated from tests/conftest.py."""
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType, SimpleNamespace
@@ -199,8 +200,58 @@ async def _exercise_core(config_dir):
         await coordinator.async_refresh()
         assert coordinator.data.current_direction == "BR 07"
         assert coordinator.data.current_since_start == "2026-08-19T18:07:00+02:00"
+        assert (
+            entities[0].extra_state_attributes["observed_periods"][0]["direction"]
+            == "BR 07"
+        )
         assert coordinator.data.fallback_used and coordinator.data.forecast_slots
         assert "forecast graph" in coordinator.data.errors[0]
         await expect("source_changed", "forecast_changed")
         unsubscribe()
         await coordinator.async_shutdown()
+
+
+def test_persistent_history(tmp_path):
+    """Use actual HA storage and sensor serialization across reloads."""
+    asyncio.run(_history(str(tmp_path)))
+
+
+async def _history(config_dir):
+    from custom_components.fra_betriebsrichtung.history import DirectionHistory
+    from custom_components.fra_betriebsrichtung.models import FraBetriebsrichtungData
+
+    hass = HomeAssistant(config_dir)
+    key = "test_entry"
+    start = datetime(2026, 7, 12, 6, tzinfo=UTC)
+    noon = start + timedelta(hours=4)
+    west = FraBetriebsrichtungData(
+        current_direction="BR 25", current_since_start=start.isoformat()
+    )
+    history = DirectionHistory(hass, key)
+    await history.async_record(west, noon)
+    restored = DirectionHistory(hass, key)
+    await restored.async_load()
+    assert restored.periods == history.periods
+    await restored.async_record(FraBetriebsrichtungData(), noon + timedelta(minutes=30))
+    assert restored.periods[-1].end == noon
+    east = FraBetriebsrichtungData(
+        current_direction="BR 07", current_since_start=noon.isoformat()
+    )
+    periods = await restored.async_record(east, noon + timedelta(hours=1))
+    assert len(periods) == 2
+    attrs = sensor._current_attrs(replace(east, observed_periods=periods))
+    assert attrs["observed_periods"][0] == {
+        "start": start.isoformat(),
+        "end": noon.isoformat(),
+        "direction": "BR 25",
+    }
+    assert attrs["observed_periods"][1]["direction"] == "BR 07"
+    # No interpolation across an unobserved interruption.
+    later = replace(west, current_since_start=(noon + timedelta(hours=3)).isoformat())
+    periods = await restored.async_record(later, noon + timedelta(hours=4))
+    assert periods[-2].end < periods[-1].start
+    assert not await restored.async_record(
+        FraBetriebsrichtungData(), noon + timedelta(days=8)
+    )
+    await fra.async_remove_entry(hass, SimpleNamespace(entry_id=key))
+    assert await restored.store.async_load() is None

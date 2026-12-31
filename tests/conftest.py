@@ -133,6 +133,9 @@ core.callback = lambda func: func
 aiohttp_client = _module("homeassistant.helpers.aiohttp_client")
 aiohttp_client.async_get_clientsession = lambda hass: None
 
+storage = _module("homeassistant.helpers.storage")
+storage.Store = object
+
 event = _module("homeassistant.helpers.event")
 event.async_track_time_interval = lambda hass, action, interval: lambda: None
 

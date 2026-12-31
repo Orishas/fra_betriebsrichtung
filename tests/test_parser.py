@@ -340,3 +340,40 @@ def test_bad_graph_preserves_observation():
         assert data.current_direction == DIRECTION_BR25
         assert not data.forecast_slots
         assert data.errors
+
+
+def test_invalid_wind_and_tendencies_do_not_create_forecasts():
+    for value, wind in [
+        ("NaN", 10),
+        ("Infinity", 10),
+        (150, 10),
+        (-150, 10),
+        (100, "NaN"),
+        (100, "inf"),
+        (100, None),
+        (100, "bad"),
+    ]:
+        assert parse_fallback(_chart_html(["Wed 22.04 06:00"], [value], [wind])) is None
+
+
+def test_source_boundaries_are_sorted_and_conflicts_become_gaps(monkeypatch):
+    now = datetime(2026, 4, 22, 5, tzinfo=BERLIN)
+    _patch_now(monkeypatch, now)
+    hours = [9, 6, 6, 7, 7, 8]
+    states = [1, 3, 3, 1, 3, 1]
+    periods = [
+        {"date": now.replace(hour=h).timestamp(), "state": state}
+        for h, state in zip(hours, states, strict=True)
+    ]
+    graph = quote_plus(json.dumps({"periods": periods}))
+    primary = parse_umwelthaus(f'<div class="brp-graph" data-graph="{graph}"></div>')
+    fallback = parse_fallback(
+        _chart_html(
+            [f"Wed 22.04 {h:02d}:00" for h in hours],
+            [100 if state == 3 else -100 for state in states],
+        )
+    )
+    for data in (primary, fallback):
+        assert data.forecast_slots[0].start == "06:00"
+        assert data.forecast_slots[0].end == "07:00"
+        assert data.forecast_slots[1].start == "08:00"

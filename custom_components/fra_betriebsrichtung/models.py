@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .history import Observation
 
 
 @dataclass(frozen=True)
@@ -66,6 +70,7 @@ class FraBetriebsrichtungData:
     source: str | None = None
     last_update: str | None = None
     health: SourceHealth = field(default_factory=SourceHealth)
+    observed_periods: tuple[Observation, ...] = ()
 
     @property
     def primary_ok(self) -> bool | None:
@@ -111,9 +116,14 @@ class FraBetriebsrichtungData:
         """Retain history for totals only while a valid forecast remains."""
         if not self.forecast_slots:
             return self
-        valid = [
-            (bounds, slot) for slot in self.forecast_slots if (bounds := slot.bounds())
-        ]
+        valid = sorted(
+            (
+                (bounds, slot)
+                for slot in set(self.forecast_slots)
+                if (bounds := slot.bounds())
+            ),
+            key=lambda item: item[0],
+        )
         if any(end > now.astimezone(UTC) for (_, end), _ in valid):
             return replace(self, forecast_slots=tuple(slot for _, slot in valid))
         if self.has_current:

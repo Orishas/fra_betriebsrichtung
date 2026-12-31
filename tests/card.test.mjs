@@ -489,3 +489,55 @@ test("legacy and renamed current sensors need no optional start time", () => {
   states["sensor.richtung"].attributes = { slots: [] };
   assert.equal(card._entities().current, undefined);
 });
+
+test("the outlook explains a transition or missing coverage now", () => {
+  for (const [direction, expected] of [
+    ["BR 07 / BR 25", /Übergang/],
+    [null, /Prognose derzeit offen/],
+  ]) {
+    const states = forecastStates([
+      ...(direction
+        ? [{ direction, start: hoursFromNow(-1), end: hoursFromNow(2) }]
+        : []),
+      { direction: "BR 25", start: hoursFromNow(2), end: hoursFromNow(8) },
+    ]);
+    const html = render(states);
+    assert.match(html, expected);
+    assert.doesNotMatch(html, /Kein Wechsel in Sicht/);
+  }
+});
+
+test("completed observations survive the next switch and respect card options", () => {
+  const at = (h) => new Date(2026, 6, 12, h).toISOString();
+  const states = forecastStates([
+    { start: at(0), end: at(24), direction: "BR 07" },
+  ]);
+  const current = states["sensor.fra_betriebsrichtung_current_direction"];
+  current.state = "BR 07";
+  current.attributes.current_since_start = at(12);
+  current.last_updated = at(13);
+  current.attributes.observed_periods = [
+    { start: at(8), end: at(12), direction: "BR 25" },
+  ];
+  const card = new Card();
+  card._hass = { states, locale: { language: "de" } };
+  const now = new Date(at(13));
+  const html = () =>
+    card._daysHtml(card._timeline(card._entities(), "BR 25", now), +now);
+  assert.match(html(), /Fluglärm · 4 h/);
+  assert.match(html(), /Bestätigt · 4 h/);
+  assert.match(html(), /Aus Prognose · 0\smin/);
+  card.setConfig({ include_current: false });
+  assert.doesNotMatch(html(), /Fluglärm · 4 h/);
+});
+
+test("no countdown across a future forecast gap", () => {
+  const html = render(
+    forecastStates([
+      { start: hoursFromNow(-2), end: hoursFromNow(1), direction: "BR 25" },
+      { start: hoursFromNow(4), end: hoursFromNow(8), direction: "BR 07" },
+    ]),
+  );
+  assert.match(html, /Prognose mit Lücken/);
+  assert.doesNotMatch(html, /class="remaining"/);
+});

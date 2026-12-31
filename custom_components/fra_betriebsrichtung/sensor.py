@@ -73,6 +73,7 @@ def _current_attrs(data: FraBetriebsrichtungData) -> dict[str, Any]:
     return without_none(
         {
             ATTR_LABEL: data.current_label,
+            "observed_periods": [p.as_dict() for p in data.observed_periods],
             ATTR_CURRENT_SINCE_START: data.current_since_start,
             ATTR_CURRENT_DURATION_MINUTES: data.current_duration_minutes,
             ATTR_SOURCE: data.source,
@@ -87,6 +88,9 @@ def _forecast_attrs(data: FraBetriebsrichtungData) -> dict[str, Any]:
         {
             ATTR_NEXT_SLOT: slot.as_dict() if slot else None,
             ATTR_SLOTS: [slot.as_dict() for slot in data.forecast_slots],
+            "observed_periods": [p.as_dict() for p in data.observed_periods]
+            if not data.has_current
+            else None,
             ATTR_SOURCE: data.source,
             ATTR_LAST_UPDATE: data.last_update,
         }
