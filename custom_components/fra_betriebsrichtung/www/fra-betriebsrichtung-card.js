@@ -5,7 +5,7 @@
  * automatically as a Lovelace resource. No build step, no dependencies.
  */
 
-const CARD_VERSION = "0.7.1";
+const CARD_VERSION = "0.7.2";
 const MINUTE_MS = 60000;
 const DAY_MS = 86400000;
 
@@ -170,6 +170,9 @@ const STYLES = `
   .seg:focus-visible, .seg.selected, .seg:hover { outline: 2px solid white; outline-offset: -3px; box-shadow: inset 0 0 0 1px var(--fra-ink); }
   .noise { background: repeating-linear-gradient(120deg, transparent 0 5px, #0002 5px 7px), var(--fra-noise); }
   .quiet { background: var(--fra-quiet); }
+  .east, .west { color:var(--fra-paper); background:var(--fra-ink); }
+  .seg:is(.east,.west):is(:focus-visible,.selected,:hover) { outline-color:var(--fra-paper); }
+  .west { background:repeating-linear-gradient(90deg, var(--fra-ink) 0 6px,color-mix(in srgb, var(--fra-ink) 55%, var(--fra-paper)) 6px 8px); }
   .mixed { background: radial-gradient(#0005 1px, transparent 1.5px) 0 0 / 5px 5px, var(--fra-mixed); }
   .gap { border: 1px dashed var(--fra-muted); background: var(--fra-track); box-sizing: border-box; }
   .badge { background: none; }
@@ -255,8 +258,10 @@ const STYLES = `
   .track.bar:focus-visible { outline:2px solid var(--fra-ink);outline-offset:2px; }
   .day:hover,.amount:hover,.ticks button:hover { text-decoration:underline; }
   .amount:focus-visible,.day:focus-visible { outline-offset:-2px; }
-  .ticks { display:flex;overflow:auto; }
-  .ticks button { min-width:32px;text-align:center; }
+  .compact-scroll { overflow-x:auto;padding:3px; margin:-3px; }
+  .compact-scroll .track { touch-action:auto; }
+  .ticks { display:flex; }
+  .ticks button { min-width:0;text-align:center; }
   .periods { padding:12px 0;border-block:1px solid var(--fra-track);font-size:12px; }
   .periods ul { list-style:none;margin:8px 0;padding:0; }
   .periods li { display:grid;grid-template-columns: 1.15fr 1.3fr .8fr;align-items:center;gap:6px;padding:6px 0; }
@@ -330,12 +335,12 @@ function formatDay(hass, date, withYear) {
 function formatDuration(minutes) {
   const total = Math.max(0, Math.round(minutes));
   if (total < 60) {
-    return `${total} min`;
+    return `${total}\u00a0min`;
   }
   const hours = Math.floor(total / 60);
   if (hours < 48) {
     const rest = total % 60;
-    return rest ? `${hours} h ${rest} min` : `${hours} h`;
+    return rest ? `${hours} h ${rest}\u00a0min` : `${hours} h`;
   }
   const days = Math.floor(hours / 24);
   const restHours = hours % 24;
@@ -368,20 +373,21 @@ function classifyDirection(direction, noiseDirection) {
   if (parts.length > 1) {
     return "mixed";
   }
+  if (!noiseDirection) return parts[0] === "BR 07" ? "east" : "west";
   return parts.includes(noiseDirection) ? "noise" : "quiet";
 }
 
-function findEntity(hass, preferred, predicate) {
-  if (preferred && hass.states[preferred]) {
-    return preferred;
-  }
-  return Object.keys(hass.states).find((entityId) => {
-    try {
-      return predicate(hass.states[entityId], entityId);
-    } catch (err) {
-      return false;
-    }
-  });
+function findEntity(hass, configured, standard, predicate) {
+  if (configured) return hass.states[configured] ? configured : undefined;
+  if (hass.states[standard]) return standard;
+  // Do not select unrelated entities just because they also expose slots.
+  const matches = Object.keys(hass.states).filter(
+    (id) =>
+      (hass.entities?.[id]?.platform === "fra_betriebsrichtung" ||
+        id.includes("fra_betriebsrichtung_")) &&
+      predicate(hass.states[id], id),
+  );
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 // Calendar boundaries follow the browser's local clock, including 23/25-hour days.
@@ -394,6 +400,8 @@ function midnight(today, offset) {
 }
 
 function periodLabel(hass, kind) {
+  if (kind === "east") return "BR 07";
+  if (kind === "west") return "BR 25";
   return localize(
     hass,
     {
@@ -564,23 +572,24 @@ class FraBetriebsrichtungCard extends HTMLElement {
     return {
       forecast: findEntity(
         hass,
-        config.forecast_entity || "sensor.fra_betriebsrichtung_forecast",
+        config.forecast_entity,
+        "sensor.fra_betriebsrichtung_forecast",
         (state, entityId) =>
           entityId.startsWith("sensor.") &&
           Array.isArray(state.attributes.slots),
       ),
       current: findEntity(
         hass,
-        config.direction_entity ||
-          "sensor.fra_betriebsrichtung_current_direction",
+        config.direction_entity,
+        "sensor.fra_betriebsrichtung_current_direction",
         (state, entityId) =>
           entityId.startsWith("sensor.") &&
           state.attributes.current_since_start !== undefined,
       ),
       noise: findEntity(
         hass,
-        config.noise_entity ||
-          "binary_sensor.fra_betriebsrichtung_aircraft_noise",
+        config.noise_entity,
+        "binary_sensor.fra_betriebsrichtung_aircraft_noise",
         (state, entityId) =>
           entityId.startsWith("binary_sensor.") &&
           state.attributes.noise_direction !== undefined &&
@@ -590,17 +599,14 @@ class FraBetriebsrichtungCard extends HTMLElement {
   }
 
   _noiseDirection(entities) {
-    if (
-      this._config.noise_direction &&
-      this._config.noise_direction !== "auto"
-    ) {
-      return this._config.noise_direction;
-    }
-    const noiseState = entities.noise && this._hass.states[entities.noise];
-    if (noiseState && noiseState.attributes.noise_direction) {
-      return noiseState.attributes.noise_direction;
-    }
-    return "BR 07";
+    const configured = this._config.noise_direction;
+    const sensor = this._hass.states[entities.noise];
+    const automatic =
+      sensor && !["unknown", "unavailable"].includes(sensor.state)
+        ? sensor.attributes.noise_direction
+        : null;
+    const direction = configured === "auto" ? automatic : configured;
+    return ["BR 07", "BR 25"].includes(direction) ? direction : null;
   }
 
   /** Build one continuous, gap-aware timeline of intervals. */
@@ -807,10 +813,12 @@ class FraBetriebsrichtungCard extends HTMLElement {
       <span>${formatDuration((end - start) / MINUTE_MS)}</span></li>`,
       )
       .join("");
-    const summary = `${localize(hass, "noiseActive")} · ${total}`;
+    const summary = this._neutral
+      ? ""
+      : `${localize(hass, "noiseActive")} · ${total}`;
     const detail = `<section class="periods" id="day-${dayStart}" aria-label="${date}" ${this._openDay === dayStart ? "" : "hidden"}>
       <strong>${date}</strong><ul>${list}</ul>
-      <strong>${summary}</strong>
+      ${summary ? `<strong>${summary}</strong>` : ""}
       ${unknown ? `<div>${localeText(hass, "Offen durch Wechsel oder Datenlücken", "Uncertain due to changes or gaps")} · ${formatDuration(unknown)}</div>` : ""}
       ${dayEnd - dayStart !== DAY_MS ? `<div>${localeText(hass, "Zeitumstellung", "Clock change")} · ${(dayEnd - dayStart) / 3600000} h</div>` : ""}
       </section>`;
@@ -822,6 +830,7 @@ class FraBetriebsrichtungCard extends HTMLElement {
     const today = startOfDay(new Date(now));
     const lastEnd = timeline.at(-1)?.end ?? now;
     const rows = [];
+    const totals = this._config.show_totals && !this._neutral;
     const todayClock = new Date(now);
     for (let i = 0; i < this._config.days; i++) {
       const start = midnight(today, i),
@@ -846,7 +855,7 @@ class FraBetriebsrichtungCard extends HTMLElement {
         date: full,
       } = this._dayDetails(segments, start, end);
       const expanded = this._openDay === start;
-      const toggle = `data-day="${start}" aria-expanded="${expanded}" aria-controls="day-${start}" aria-label="${label} · ${full} · ${summary}"`;
+      const toggle = `data-day="${start}" aria-expanded="${expanded}" aria-controls="day-${start}" aria-label="${label} · ${full}${summary ? " · " + summary : ""}"`;
       const reference = new Date(start);
       reference.setHours(todayClock.getHours(), todayClock.getMinutes());
       const marker =
@@ -865,21 +874,25 @@ class FraBetriebsrichtungCard extends HTMLElement {
       rows.push(`<div class="row${i === 0 ? " today" : ""}${weekend ? " weekend" : ""}">
         <button class="day" ${toggle}>${label}</button>
         <div class="track">${segments.map((seg) => this._segmentHtml(seg, false)).join("")}<span class="guides">${grid}</span>${marker}</div>
-        <button class="amount" ${toggle}>${this._config.show_totals ? total : ""}<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 5l3 3 3-3" stroke="currentColor" fill="none" stroke-width="1.5"/></svg></button>
+        <button class="amount" ${toggle}>${totals ? total : ""}<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 5l3 3 3-3" stroke="currentColor" fill="none" stroke-width="1.5"/></svg></button>
         </div>${detail}`);
     }
-    return `<div class="days ${this._config.show_totals ? "" : "slim"}"><div class="scale"><span class="inset"></span>
+    return `<div class="days ${totals ? "" : "slim"}"><div class="scale"><span class="inset"></span>
       <span class="hours">${["00", "06", "12", "18"].map((h) => `<span>${h}</span>`).join("")}</span>
-      <span class="amount">${this._config.show_totals ? localize(hass, "legendNoise") : ""}</span></div>${rows.join("")}</div>`;
+      <span class="amount">${totals ? localize(hass, "legendNoise") : ""}</span></div>${rows.join("")}</div>`;
   }
 
   _compactHtml(timeline, now) {
     const today = startOfDay(new Date(now));
     const start = +today;
-    const end = Math.min(
-      +timeline.at(-1).end,
-      midnight(today, this._config.days),
-    );
+    // Give the last partial day a full date cell and mark uncovered time as a gap.
+    let days = 1;
+    while (
+      days < this._config.days &&
+      midnight(today, days) < timeline.at(-1).end
+    )
+      days++;
+    const end = midnight(today, days);
     const segments = this._slice(timeline, start, end, now);
     const ticks = [],
       details = [];
@@ -894,11 +907,11 @@ class FraBetriebsrichtungCard extends HTMLElement {
       );
       const width = (100 * (Math.min(end, to) - from)) / (end - start);
       ticks.push(
-        `<button data-day="${from}" aria-label="${date} · ${summary}" aria-controls="day-${from}" aria-expanded="${this._openDay === from}" style="flex:1 0 ${width}%">${new Date(from).getDate() === 1 || i === 0 ? new Date(from).toLocaleDateString(this._hass.locale?.language, { day: "numeric", month: "short" }) : new Date(from).getDate()}</button>`,
+        `<button data-day="${from}" aria-label="${date}${summary ? " · " + summary : ""}" aria-controls="day-${from}" aria-expanded="${this._openDay === from}" style="flex:1 0 ${width}%">${new Date(from).getDate() === 1 || i === 0 ? new Date(from).toLocaleDateString(this._hass.locale?.language, { day: "numeric", month: "short" }) : new Date(from).getDate()}</button>`,
       );
       details.push(detail);
     }
-    return `<div class="track bar" role="group" tabindex="0" aria-label="${localeText(this._hass, "Prognose mit Pfeiltasten erkunden", "Explore forecast with arrow keys")}">${segments.map((seg) => this._segmentHtml(seg, true)).join("")}${this._nowMarker(start, end, now)}</div><div class="ticks">${ticks.join("")}</div>${details.join("")}`;
+    return `<div class="compact-scroll"><div style="min-width:${days * 48}px"><div class="track bar" role="group" tabindex="0" aria-label="${localeText(this._hass, "Prognose mit Pfeiltasten erkunden", "Explore forecast with arrow keys")}">${segments.map((seg) => this._segmentHtml(seg, true)).join("")}${this._nowMarker(start, end, now)}</div><div class="ticks">${ticks.join("")}</div></div></div>${details.join("")}`;
   }
 
   _heroHtml(entities, timeline, noiseDirection, now) {
@@ -906,7 +919,7 @@ class FraBetriebsrichtungCard extends HTMLElement {
     const current = hass.states[entities.current];
     if (!current) return "";
     const kind = classifyDirection(current.state, noiseDirection);
-    const valid = ["quiet", "noise"].includes(kind);
+    const valid = ["BR 07", "BR 25"].includes(current.state);
     const west = current.state === "BR 25";
     const direction = valid ? current.state : localize(hass, "unknown");
     const start = parseDate(current.attributes.current_since_start);
@@ -917,7 +930,7 @@ class FraBetriebsrichtungCard extends HTMLElement {
     const duration = Number.isFinite(minutes)
       ? ` · ${localize(hass, "since")} ${formatDuration(minutes)}`
       : "";
-    const status = valid ? periodLabel(hass, kind) : "";
+    const status = valid && noiseDirection ? periodLabel(hass, kind) : "";
     const mode = west
       ? localeText(hass, "Westbetrieb", "Westbound")
       : localeText(hass, "Ostbetrieb", "Eastbound");
@@ -968,11 +981,11 @@ class FraBetriebsrichtungCard extends HTMLElement {
         : "";
     return `<button type="button" class="hero" title="${escapeHtml(current.attributes.label || direction)}">
       <span class="state">${direction}</span>
-      ${valid ? `<span class="mode">${mode}</span><span class="sub">${status}${duration}</span>` : ""}
+      ${valid ? `<span class="mode">${mode}</span>${status ? `<span class="sub">${status}${duration}</span>` : ""}` : ""}
       ${valid && this._config.show_runway ? airfield(west, changed) : ""}
       </button>
       ${
-        valid
+        valid && noiseDirection
           ? `<div class="outlook">
       ${conflict ? `<div class="mismatch">${localeText(hass, "Aktueller Betrieb weicht von der Prognose ab.", "Current direction differs from forecast.")}</div>` : ""}
       <div class="prediction"><span>${headline}</span>${change ? `<b>${phaseText(hass, change, now)}</b>` : ""}</div>
@@ -1007,7 +1020,7 @@ class FraBetriebsrichtungCard extends HTMLElement {
       ? classifyDirection(current.state, noiseDirection)
       : "quiet";
     const badge =
-      this._config.show_hero || !current || kind === "gap"
+      this._config.show_hero || !current || !noiseDirection || kind === "gap"
         ? ""
         : `<span class="badge ${kind}"><ha-icon icon="${
             kind === "noise" ? "mdi:volume-high" : "mdi:volume-off"
@@ -1030,8 +1043,12 @@ class FraBetriebsrichtungCard extends HTMLElement {
     const hass = this._hass;
     return `
       <div class="legend">
-        <span><i class="noise"></i>${localize(hass, "legendNoise")}</span>
-        <span><i class="quiet"></i>${localize(hass, "legendQuiet")}</span>
+        ${
+          this._neutral
+            ? '<span><i class="east"></i>BR 07</span><span><i class="west"></i>BR 25</span>'
+            : `<span><i class="noise"></i>${localize(hass, "legendNoise")}</span>
+        <span><i class="quiet"></i>${localize(hass, "legendQuiet")}</span>`
+        }
         <span><i class="mixed"></i>${localize(hass, "legendMixed")}</span>
         <span><i class="gap"></i>${localize(hass, "legendGap")}</span>
       </div>
@@ -1081,15 +1098,30 @@ class FraBetriebsrichtungCard extends HTMLElement {
     const resolved = entities || this._entities();
     const now = Date.now();
 
+    const missing = ["direction_entity", "forecast_entity", "noise_entity"]
+      .map((key) => this._config[key])
+      .filter((id) => id && !hass.states[id])
+      .map((id) =>
+        localize(hass, "missing").replace("{entity}", () => escapeHtml(id)),
+      )
+      .join(" ");
     if (!resolved.forecast && !resolved.current) {
       this.shadowRoot.innerHTML = `
         <style>${STYLES}</style>
-        <ha-card><div class="empty">${localize(hass, "setup")}</div></ha-card>
+        <ha-card><div class="empty">${missing || localize(hass, "setup")}</div></ha-card>
       `;
       return;
     }
 
     const noiseDirection = this._noiseDirection(resolved);
+    this._neutral = !noiseDirection;
+    const hint = this._neutral
+      ? localeText(
+          hass,
+          "Lärmrichtung unbekannt. Wähle BR 07 oder BR 25 im Karteneditor.",
+          "Noise direction unknown. Select BR 07 or BR 25 in the card editor.",
+        )
+      : "";
     const timeline = this._timeline(resolved, noiseDirection, new Date(now));
     const hasForecast = timeline.some(
       (item) => !item.current && item.end > now && item.kind !== "gap",
@@ -1105,6 +1137,8 @@ class FraBetriebsrichtungCard extends HTMLElement {
     );
     const update = this._signature && this._signature !== signature;
     this._signature = signature;
+    const scrollLeft =
+      this.shadowRoot.querySelector(".compact-scroll")?.scrollLeft || 0;
     const focused = this.shadowRoot.activeElement;
     const focusIndex = focused
       ? [...this.shadowRoot.querySelectorAll("button, .track.bar")].indexOf(
@@ -1122,6 +1156,7 @@ class FraBetriebsrichtungCard extends HTMLElement {
             : ""
         }
         </div>
+        ${missing || hint ? `<div class="empty" role="status">${missing} ${hint}</div>` : ""}
         ${body}
         ${this._config.show_legend && hasForecast ? this._legendHtml() : ""}
         ${this._config.show_footer ? this._footerHtml(resolved) : ""}
@@ -1129,6 +1164,8 @@ class FraBetriebsrichtungCard extends HTMLElement {
       </ha-card>
     `;
     this._attachHandlers(resolved);
+    const scroller = this.shadowRoot.querySelector(".compact-scroll");
+    if (scroller) scroller.scrollLeft = scrollLeft;
     if (focusIndex >= 0)
       this.shadowRoot
         .querySelectorAll("button, .track.bar")
@@ -1196,6 +1233,17 @@ class FraBetriebsrichtungCard extends HTMLElement {
       }
     };
 
+    const scrollArea = root.querySelector(".compact-scroll");
+    scrollArea?.addEventListener("scroll", () => {
+      if (!tooltip?.classList.contains("visible")) return;
+      const target = scrollArea.querySelector(".seg.selected");
+      if (!target) return hideTooltip();
+      const bounds = scrollArea.getBoundingClientRect();
+      const rect = target.getBoundingClientRect();
+      if (rect.right <= bounds.left || rect.left >= bounds.right)
+        return hideTooltip();
+      showTooltip({ target });
+    });
     const card = root.querySelector("ha-card");
     card?.addEventListener("keydown", (event) => {
       if (event.key === "Escape") hideTooltip();
@@ -1205,10 +1253,12 @@ class FraBetriebsrichtungCard extends HTMLElement {
     });
     root.querySelectorAll(".track").forEach((track) => {
       const compact = track.classList.contains("bar");
-      const choose = (target) => {
+      const choose = (target, reveal = false) => {
         if (!target) return;
         track.querySelector(".selected")?.classList.remove("selected");
         target.classList.add("selected");
+        if (reveal)
+          target.scrollIntoView({ block: "nearest", inline: "nearest" });
         showTooltip({ target });
       };
       track.addEventListener("focusin", (event) => {
@@ -1216,6 +1266,7 @@ class FraBetriebsrichtungCard extends HTMLElement {
           choose(
             track.querySelector(".seg:not(.past)") ||
               track.querySelector(".seg"),
+            track.matches(":focus-visible"),
           );
         else showTooltip(event);
       });
@@ -1232,19 +1283,24 @@ class FraBetriebsrichtungCard extends HTMLElement {
           const items = buttons;
           choose(
             items[items.indexOf(track.querySelector(".selected")) + delta],
+            true,
           );
         } else buttons[buttons.indexOf(event.target) + delta]?.focus();
       });
-      track.addEventListener("pointerover", showTooltip);
+      const point = (event) => {
+        if (compact) choose(event.target.closest(".seg"));
+        else showTooltip(event);
+      };
+      track.addEventListener("pointerover", point);
       track.addEventListener("pointerleave", (event) => {
         if (event.pointerType === "mouse" && event.relatedTarget !== tooltip)
           hideTooltip();
       });
-      track.addEventListener("click", showTooltip);
+      track.addEventListener("click", point);
       track.addEventListener("pointermove", (event) => {
         if (event.pointerType !== "touch") return;
         const target = root.elementFromPoint(event.clientX, event.clientY);
-        if (track.contains(target)) showTooltip({ target });
+        if (track.contains(target)) point({ target });
       });
     });
   }
@@ -1262,7 +1318,13 @@ class FraBetriebsrichtungCard extends HTMLElement {
             ? localize(hass, "legendNoise")
             : localize(hass, "legendQuiet");
     const heading = direction ? `${direction} · ` : "";
-    return `${heading}${kindLabel} · ${formatDay(hass, from)}, ${formatTime(hass, from)}–${formatTime(hass, to)}`;
+    const multiDay = +startOfDay(from) !== +startOfDay(to);
+    const withYear = from.getFullYear() !== to.getFullYear();
+    const endDay = multiDay ? formatDay(hass, to, withYear) + ", " : "";
+    const caption = ["east", "west"].includes(kind)
+      ? direction
+      : heading + kindLabel;
+    return `${caption} · ${formatDay(hass, from, withYear)}, ${formatTime(hass, from)}–${endDay}${formatTime(hass, to)}`;
   }
 
   _moreInfo(entityId) {

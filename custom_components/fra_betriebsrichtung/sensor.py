@@ -38,6 +38,7 @@ from .coordinator import FraBetriebsrichtungCoordinator
 from .entity import (
     configured_noise_direction,
     device_info,
+    display_forecast_slot,
     first_forecast_slot,
     next_noise_slot,
     suggested_object_id,
@@ -61,7 +62,7 @@ def _current_value(data: FraBetriebsrichtungData) -> str | None:
 
 def _forecast_value(data: FraBetriebsrichtungData) -> str | None:
     if data.forecast_slots:
-        slot = first_forecast_slot(data, dt_util.now())
+        slot = display_forecast_slot(data, dt_util.now())
         return slot.direction if slot else None
     if direction := normalize_direction(data.forecast_summary):
         return direction

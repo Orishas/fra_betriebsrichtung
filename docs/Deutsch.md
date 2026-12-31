@@ -54,7 +54,8 @@ type: custom:fra-betriebsrichtung-card
 - **Tagesansicht** — Tippe auf den Tag oder die Stundenzahl rechts.
   Die Liste zeigt Beginn, Ende und Dauer der einzelnen Abschnitte.
 - **Kompaktansicht** — Tippe auf das Datum unter dem Balken. Mit Tab und
-  den Pfeiltasten kannst du Zeiträume erkunden. Escape schließt den Hinweis.
+  den Pfeiltasten kannst du Zeiträume erkunden. Balken und Datum scrollen
+  gemeinsam. Bei einem Tageswechsel siehst du beide Daten. Escape schließt den Hinweis.
 - **Zeitachse** — Eine durchgehende Farbe steht für Ruhe, schräge Streifen
   für Fluglärm, Punkte für einen Wechsel und eine gestrichelte Umrandung für
   eine Prognoselücke. Die Tagesgrenzen richten sich nach der Browserzeit.
@@ -78,6 +79,9 @@ Im visuellen Editor kannst du Landebahnen, Fortschritt, nächste Phasen und
 Tagesbilanz einzeln einblenden. Die ersten drei benötigen den Statusbereich.
 Eine eigene Lärmrichtung in der Karte verändert nur deren Anzeige.
 Für Sensoren und Events gelten die Integrationseinstellungen.
+Fehlt eine fest eingetragene Entität, zeigt die Karte einen Hinweis.
+Ohne bekannte Lärmrichtung siehst du BR 07 und BR 25 ohne persönliche
+Lärmprognose oder Tagesbilanz.
 [Alle Kartenoptionen und Standardwerte](../README.md#card-options)
 
 ## Entitäten
@@ -95,6 +99,8 @@ Bei älteren Installationen können sie mit `fra_fra_betriebsrichtung_` beginnen
 
 Das Attribut `slots` enthält die gelieferten Prognoseabschnitte.
 `next_slot` bezeichnet den nächsten Abschnitt, der jetzt oder später beginnt.
+Der Prognosesensor zeigt den letzten laufenden Abschnitt bis zu seinem Ende
+weiter an. Dabei entsteht kein neuer Beginn für Vorwarnungen oder Events.
 Bei einem Wechsel wie `BR 07 / BR 25` können beide Lärmrichtungen eine
 Vorwarnung auslösen. [Alle Attribute](../README.md#entity-attributes)
 
@@ -201,7 +207,8 @@ Die Integration ruft alle 30 Minuten die
 ab. Vorwarnungen und kommende Zeitfenster werden lokal jede Minute geprüft.
 Bei fehlenden Angaben kann die
 [Ersatzquelle](https://betriebsrichtungsprognose.de/frankfurt-fra/)
-Prognosen aus Winddaten ergänzen.
+Prognosen aus Winddaten ergänzen. Das gilt auch, wenn alle Zeitfenster der
+Hauptquelle abgelaufen sind. Komplett abgelaufene Ersatzprognosen entfallen.
 
 | Beobachtung | Was du prüfen kannst |
 | --- | --- |

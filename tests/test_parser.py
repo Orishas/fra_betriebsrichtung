@@ -290,3 +290,12 @@ def test_merge_data_uses_fallback_only_for_missing_primary_parts() -> None:
     assert data.forecast_slots[0].direction == DIRECTION_BR07
     assert data.fallback_used is True
     assert data.source == f"{SOURCE_UMWELTHAUS}; {SOURCE_FALLBACK}"
+
+
+def test_elapsed_duration_across_both_clock_changes(monkeypatch) -> None:
+    for month, day, label, expected in (
+        (3, 29, "29. März 01:00", 120),
+        (10, 25, "25. Okt. 01:00", 240),
+    ):
+        _patch_now(monkeypatch, datetime(2026, month, day, 4, tzinfo=BERLIN))
+        assert parser._parse_current_since_start(label)[1] == expected

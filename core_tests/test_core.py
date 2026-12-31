@@ -68,12 +68,22 @@ async def _exercise_core(config_dir):
         async_forward_entry_setups=AsyncMock(),
         async_loaded_entries=lambda domain: [entry],
     )
-    now = datetime(2026, 12, 31, 10, tzinfo=UTC)
+    # The archived fallback labels have no year. Anchor both clocks to the capture.
+    now = datetime(2026, 8, 20, 10, tzinfo=UTC)
+
+    class CaptureDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz)
+
     start = int((now + timedelta(minutes=61)).timestamp())
     html = f"""<figure class="br-display-br"><h4>BR 25</h4></figure>
         <div class="brp-graph" data-graph='{{"periods":[{{"date":{start},"state":3}}]}}'></div>"""
     fetch = AsyncMock(return_value=html)
     with (
+        patch(
+            "custom_components.fra_betriebsrichtung.parser.datetime", CaptureDateTime
+        ),
         patch.object(fra, "async_get_clientsession"),
         patch.object(fra, "async_track_time_interval") as timer,
         patch.object(FraBetriebsrichtungCoordinator, "_fetch_text", fetch),
@@ -160,5 +170,26 @@ async def _exercise_core(config_dir):
         await expect(
             "direction_changed", "noise_started", "source_changed", "forecast_changed"
         )
+        # An expired primary slot must not hide a valid fallback.
+        expired = east.replace(str(start), str(start - 86400))
+        fetch.side_effect = [expired, fallback]
+        await coordinator.async_refresh()
+        assert coordinator.data.current_direction == "BR 07"
+        assert coordinator.data.fallback_used
+        assert (
+            coordinator.data.forecast_slots[0].start_iso == "2026-08-20T12:11:00+02:00"
+        )
+        await expect("source_changed", "forecast_changed")
+
+        # An expired fallback must not become a current forecast either.
+        stale_fallback = """window.BRP_CHARTS.push({"labels":["Wed 19.08 02:00"],
+        "direction":[100],"wind":[10],"positiveLabel":"Ostbetrieb","negativeLabel":"Westbetrieb"});"""
+        fetch.side_effect = [expired, stale_fallback]
+        await coordinator.async_refresh()
+        assert coordinator.data.current_direction == "BR 07"
+        assert not coordinator.data.forecast_slots
+        assert not coordinator.data.fallback_used
+        assert coordinator.data.fallback_ok is False
+        await expect("source_changed", "forecast_changed")
         unsubscribe()
         await coordinator.async_shutdown()
