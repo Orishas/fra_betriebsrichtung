@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-import logging
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN, SERVICE_REFRESH
@@ -27,8 +28,6 @@ from .models import FraBetriebsrichtungData
 PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
-_LOGGER = logging.getLogger(__name__)
-
 
 @dataclass
 class FraBetriebsrichtungRuntimeData:
@@ -42,7 +41,6 @@ FraBetriebsrichtungConfigEntry = ConfigEntry[FraBetriebsrichtungRuntimeData]
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Set up FRA Betriebsrichtung services and the dashboard card."""
-    hass.data.setdefault(DOMAIN, {})
     await async_register_card(hass)
 
     async def handle_refresh(call: ServiceCall) -> dict[str, Any] | None:
@@ -74,7 +72,16 @@ async def async_setup_entry(
 
     entry.runtime_data = FraBetriebsrichtungRuntimeData(coordinator=coordinator)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = entry
+
+    @callback
+    def update_forecast_clock(now: datetime) -> None:
+        """Advance warning windows even when the source has not changed."""
+        if coordinator.last_update_success and coordinator.data.forecast_slots:
+            coordinator.async_update_listeners()
+
+    entry.async_on_unload(
+        async_track_time_interval(hass, update_forecast_clock, timedelta(minutes=1))
+    )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
@@ -85,10 +92,7 @@ async def async_unload_entry(
     entry: FraBetriebsrichtungConfigEntry,
 ) -> bool:
     """Unload a config entry."""
-    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-    if unload_ok:
-        hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
-    return unload_ok
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
 async def _async_update_listener(
@@ -104,26 +108,21 @@ async def _async_handle_refresh(
     call: ServiceCall,
 ) -> dict[str, Any] | None:
     """Refresh the single FRA Betriebsrichtung config entry."""
-    entry = _loaded_entry(hass)
-    return_response = getattr(call, "return_response", False)
+    entry = next(iter(hass.config_entries.async_loaded_entries(DOMAIN)), None)
     if entry is None:
         raise HomeAssistantError("FRA Betriebsrichtung has no loaded config entry")
 
     coordinator = entry.runtime_data.coordinator
-    try:
-        await coordinator.async_request_refresh()
-    except Exception as err:  # noqa: BLE001 - action should be automation-friendly
-        _LOGGER.debug("Manual refresh failed", exc_info=err)
-        raise HomeAssistantError("Failed to refresh FRA Betriebsrichtung") from err
+    # A debounced request may return before the actual fetch has run.
+    await coordinator.async_refresh()
+    if not coordinator.last_update_success:
+        raise HomeAssistantError(
+            "Failed to refresh FRA Betriebsrichtung"
+        ) from coordinator.last_exception
 
-    if return_response:
+    if call.return_response:
         return _refresh_response(coordinator.data, configured_noise_direction(entry))
     return None
-
-
-def _loaded_entry(hass: HomeAssistant) -> FraBetriebsrichtungConfigEntry | None:
-    entries = hass.data.get(DOMAIN, {})
-    return next(iter(entries.values()), None)
 
 
 def _refresh_response(

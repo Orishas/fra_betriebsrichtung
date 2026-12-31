@@ -9,7 +9,6 @@ from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
-
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.fra_betriebsrichtung import (
@@ -372,6 +371,13 @@ def test_direction_changed_event_fires_once_for_real_change(monkeypatch) -> None
     assert "current_since" not in event_data
 
 
+def _service_hass(*entries):
+    """Expose loaded entries via the HA config entry manager."""
+    return SimpleNamespace(
+        config_entries=SimpleNamespace(async_loaded_entries=lambda domain: entries)
+    )
+
+
 def test_refresh_service_returns_response_and_refreshes(monkeypatch) -> None:
     """Manual refresh action refreshes the coordinator and returns response data."""
     _patch_entity_now(monkeypatch, EARLY_NOW)
@@ -381,15 +387,16 @@ def test_refresh_service_returns_response_and_refreshes(monkeypatch) -> None:
             self.data = _data()
             self.refreshed = False
 
-        async def async_request_refresh(self) -> None:
+        async def async_refresh(self) -> None:
             self.refreshed = True
+            self.last_update_success = True
 
     coordinator = Coordinator()
     entry = SimpleNamespace(
         options={CONF_NOISE_DIRECTION: DIRECTION_BR25},
         runtime_data=SimpleNamespace(coordinator=coordinator),
     )
-    hass = SimpleNamespace(data={DOMAIN: {"entry": entry}})
+    hass = _service_hass(entry)
 
     response = asyncio.run(
         _async_handle_refresh(hass, SimpleNamespace(return_response=True))
@@ -440,7 +447,7 @@ def test_refresh_service_is_registered_in_async_setup() -> None:
 
 def test_refresh_service_without_loaded_entry_raises() -> None:
     """Manual refresh action raises instead of hiding missing entries."""
-    hass = SimpleNamespace(data={DOMAIN: {}})
+    hass = _service_hass()
 
     with pytest.raises(HomeAssistantError):
         asyncio.run(_async_handle_refresh(hass, SimpleNamespace(return_response=True)))
@@ -481,14 +488,15 @@ def test_refresh_service_refresh_failure_raises() -> None:
     class Coordinator:
         data = _data()
 
-        async def async_request_refresh(self) -> None:
-            raise RuntimeError("network failed")
+        async def async_refresh(self) -> None:
+            self.last_update_success = False
+            self.last_exception = RuntimeError("network failed")
 
     entry = SimpleNamespace(
         options={CONF_NOISE_DIRECTION: DIRECTION_BR25},
         runtime_data=SimpleNamespace(coordinator=Coordinator()),
     )
-    hass = SimpleNamespace(data={DOMAIN: {"entry": entry}})
+    hass = _service_hass(entry)
 
     with pytest.raises(HomeAssistantError):
         asyncio.run(_async_handle_refresh(hass, SimpleNamespace(return_response=True)))

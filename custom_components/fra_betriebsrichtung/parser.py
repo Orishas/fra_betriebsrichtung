@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-from datetime import datetime, timedelta
 import json
 import re
+from dataclasses import replace
+from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import unquote_plus
 from zoneinfo import ZoneInfo
@@ -22,11 +22,11 @@ from .models import ForecastSlot, FraBetriebsrichtungData, SourceHealth
 
 AIRPORT_TZ = ZoneInfo("Europe/Berlin")
 
-_BR07_RE = re.compile(r"\b(?:BR|Betriebsrichtung)\s*0?7\b|\b07\s*\(Ost\)", re.I)
-_BR25_RE = re.compile(r"\b(?:BR|Betriebsrichtung)\s*25\b|\b25\s*\(West\)", re.I)
+_BR07_RE = re.compile(r"\b(?:BR|Betriebsrichtung)\s*0?7\b|\b07\s*\(Ost\)", re.IGNORECASE)
+_BR25_RE = re.compile(r"\b(?:BR|Betriebsrichtung)\s*25\b|\b25\s*\(West\)", re.IGNORECASE)
 
 # betriebsrichtungsprognose.de ships one chart config per runway axis.
-_BRP_CHART_RE = re.compile(r"window\.BRP_CHARTS\.push\(\s*(\{.*?\})\s*\)\s*;", re.S)
+_BRP_CHART_RE = re.compile(r"window\.BRP_CHARTS\.push\(\s*(\{.*?\})\s*\)\s*;", re.DOTALL)
 
 # Only the east/west axis maps onto Frankfurt operating directions. The
 # north/south chart describes runway 18/36 and is skipped.
@@ -212,10 +212,9 @@ def merge_data(
         return primary
 
     uses_fallback = (
-        not primary.current_direction
-        and fallback.current_direction
-        or not primary.has_forecast
-        and fallback.has_forecast
+        (not primary.has_current and fallback.has_current)
+        or (not primary.has_forecast and fallback.has_forecast)
+        or (not primary.forecast_slots and bool(fallback.forecast_slots))
     )
     source = primary.source
     if uses_fallback and fallback.source:
@@ -258,7 +257,7 @@ def _parse_current_since(soup: BeautifulSoup) -> str | None:
     if not text:
         return None
 
-    match = re.search(r"\bseit\s+(.+)$", text, flags=re.I)
+    match = re.search(r"\bseit\s+(.+)$", text, flags=re.IGNORECASE)
     return match.group(1).strip() if match else None
 
 
