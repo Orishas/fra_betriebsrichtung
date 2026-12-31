@@ -7,11 +7,13 @@
         "description": "Wähle aus, welche Betriebsrichtung an deinem Standort normalerweise Fluglärm verursacht und wie früh du gewarnt werden möchtest.",
         "data": {
           "noise_direction": "Lärmverursachende Betriebsrichtung",
-          "warning_minutes": "Vorwarnzeit"
+          "warning_minutes": "Vorwarnzeit",
+          "extra_warnings": "Weitere Fluglärmwarnungen (Minuten)"
         },
         "data_description": {
           "noise_direction": "Wähle die Betriebsrichtung, bei der du typischerweise Fluglärm wahrnimmst.",
-          "warning_minutes": "Minuten vor Beginn eines prognostizierten Lärmfensters."
+          "warning_minutes": "Minuten vor Beginn eines prognostizierten Lärmfensters.",
+          "extra_warnings": "Zusätzliche Events. Die Hauptwarnzeit gilt für den Binärsensor und Ruhephasen."
         }
       }
     },
@@ -26,11 +28,13 @@
         "description": "Ändere, welche Betriebsrichtung an deinem Standort normalerweise Fluglärm verursacht und wie früh du gewarnt werden möchtest.",
         "data": {
           "noise_direction": "Lärmverursachende Betriebsrichtung",
-          "warning_minutes": "Vorwarnzeit"
+          "warning_minutes": "Vorwarnzeit",
+          "extra_warnings": "Weitere Fluglärmwarnungen (Minuten)"
         },
         "data_description": {
           "noise_direction": "Wähle die Betriebsrichtung, bei der du typischerweise Fluglärm wahrnimmst.",
-          "warning_minutes": "Minuten vor Beginn eines prognostizierten Lärmfensters."
+          "warning_minutes": "Minuten vor Beginn eines prognostizierten Lärmfensters.",
+          "extra_warnings": "Zusätzliche Events. Die Hauptwarnzeit gilt für den Binärsensor und Ruhephasen."
         }
       }
     }

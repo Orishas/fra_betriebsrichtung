@@ -266,3 +266,40 @@ async def _history(config_dir):
     )
     await fra.async_remove_entry(hass, SimpleNamespace(entry_id=key))
     assert await restored.store.async_load() is None
+
+
+def test_verification_freezes_prior_prediction(tmp_path):
+    asyncio.run(_verification(str(tmp_path)))
+
+
+async def _verification(folder):
+    from custom_components.fra_betriebsrichtung.history import Observation
+    from custom_components.fra_betriebsrichtung.models import (
+        ForecastSlot,
+        FraBetriebsrichtungData,
+    )
+    from custom_components.fra_betriebsrichtung.verification import ForecastVerification
+
+    hass = HomeAssistant(folder)
+    now = datetime(2026, 1, 1, 8, 15, tzinfo=UTC)
+    future = now + timedelta(hours=3)
+    sample = ForecastSlot(
+        "08:15", "11:15", "BR 07", start_iso=now.isoformat(), end_iso=future.isoformat()
+    )
+    data = FraBetriebsrichtungData(forecast_slots=(sample,))
+    score = ForecastVerification(hass, "review")
+    assert await score.async_score(data, [], now) == (0, 0)
+    await score.async_score(
+        replace(data, forecast_slots=(replace(sample, direction="BR 25"),)),
+        [],
+        now + timedelta(minutes=10),
+    )
+    restored = ForecastVerification(hass, "review")
+    await restored.async_load()
+    assert await restored.async_score(
+        data, [Observation(now, future, "BR 07")], future
+    ) == (1, 1)
+    assert await restored.async_score(
+        data, [Observation(now, future, "BR 25")], future
+    ) == (0, 1)
+    assert await restored.async_score(data, [], future + timedelta(days=8)) == (0, 0)

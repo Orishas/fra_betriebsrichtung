@@ -29,6 +29,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
+      - run: node scripts/build_card.mjs --check
       - run: node --test tests/card.test.mjs
       - run: npm install --no-save --ignore-scripts playwright@1.66.0 axe-core@4.14.1
       - run: npx playwright install --with-deps chromium

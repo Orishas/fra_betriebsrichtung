@@ -89,6 +89,8 @@ def _forecast_attrs(data: FraBetriebsrichtungData) -> dict[str, Any]:
     return without_none(
         {
             ATTR_NEXT_SLOT: slot.as_dict() if slot else None,
+            "verified_samples": data.verification[1],
+            "matching_samples": data.verification[0],
             ATTR_SLOTS: [slot.as_dict() for slot in data.forecast_slots],
             "observed_periods": [p.as_dict() for p in data.observed_periods]
             if not data.has_current

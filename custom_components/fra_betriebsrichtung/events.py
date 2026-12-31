@@ -135,11 +135,16 @@ class FraEvents:
     """Keep confirmed observations separate from forecast-only updates."""
 
     def __init__(
-        self, hass: HomeAssistant, noise_direction: str, warning_minutes: int
+        self,
+        hass: HomeAssistant,
+        noise_direction: str,
+        warning_minutes: int,
+        extras: tuple[int, ...] = (),
     ) -> None:
         self._fire = hass.bus.async_fire
         self._noise = noise_direction
         self._minutes = warning_minutes
+        self._windows = set(extras) | {warning_minutes}
         self._confirmed: str | None = None
         self._warned: set[tuple[datetime, int]] = set()
         self._announced: datetime | None = None
@@ -272,14 +277,22 @@ class FraEvents:
                                 "source": data.source,
                             },
                         )
-        warning = noise_warning(data, self._noise, self._minutes, now)
+        warning = noise_warning(data, self._noise, max(self._windows), now)
         if warning is None:
             return
         slot, minutes = warning
         start = slot_start_datetime(slot)
-        if start is None or (start, self._minutes) in self._warned:
+        if start is None:
             return
-        self._warned.add((start, self._minutes))
+        due = [
+            lead
+            for lead in self._windows
+            if minutes <= lead and (start, lead) not in self._warned
+        ]
+        if not due:
+            return
+        # Coalesce simultaneous crossings after a late forecast into one notice.
+        self._warned.update((start, lead) for lead in due)
         if initial:
             return
         self._announced = start
@@ -288,7 +301,7 @@ class FraEvents:
             {
                 "current_direction": data.current_direction,
                 "noise_direction": self._noise,
-                "warning_minutes": self._minutes,
+                "warning_minutes": min(due),
                 "starts_in_minutes": minutes,
                 "next_slot": slot.as_dict(),
                 "source": data.source,

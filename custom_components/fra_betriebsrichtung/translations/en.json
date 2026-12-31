@@ -7,11 +7,13 @@
         "description": "Choose which operating direction usually causes aircraft noise at your location and how early you want to be warned.",
         "data": {
           "noise_direction": "Noise-generating operating direction",
-          "warning_minutes": "Warning time"
+          "warning_minutes": "Warning time",
+          "extra_warnings": "Extra noise alerts (minutes)"
         },
         "data_description": {
           "noise_direction": "Select the operating direction that usually produces aircraft noise where you live.",
-          "warning_minutes": "Minutes before the start of a forecast noise window."
+          "warning_minutes": "Minutes before the start of a forecast noise window.",
+          "extra_warnings": "Extra events only. The main window controls the binary sensor and quiet alerts."
         }
       }
     },
@@ -26,11 +28,13 @@
         "description": "Change which operating direction usually causes aircraft noise at your location and how early you want to be warned.",
         "data": {
           "noise_direction": "Noise-generating operating direction",
-          "warning_minutes": "Warning time"
+          "warning_minutes": "Warning time",
+          "extra_warnings": "Extra noise alerts (minutes)"
         },
         "data_description": {
           "noise_direction": "Select the operating direction that usually produces aircraft noise where you live.",
-          "warning_minutes": "Minutes before the start of a forecast noise window."
+          "warning_minutes": "Minutes before the start of a forecast noise window.",
+          "extra_warnings": "Extra events only. The main window controls the binary sensor and quiet alerts."
         }
       }
     }

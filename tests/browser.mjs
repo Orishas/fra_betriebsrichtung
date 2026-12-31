@@ -82,6 +82,38 @@ try {
     assert.match(await card.locator(".periods").first().innerText(), /14:00/);
     await audit();
     await snap("detail");
+    await card.evaluate((c) => {
+      const attr =
+        c._hass.states["sensor.fra_betriebsrichtung_forecast"].attributes;
+      attr.verified_samples = 8;
+      attr.matching_samples = 7;
+      const cur =
+        c._hass.states["sensor.fra_betriebsrichtung_current_direction"];
+      cur.attributes.observed_periods = Array.from({ length: 6 }, (_, i) => ({
+        start: new Date(2026, 6, 3 + i, 0).toISOString(),
+        end: new Date(2026, 6, 3 + i, 6 + i * 3).toISOString(),
+        direction: i % 2 ? "BR 07" : "BR 25",
+      }));
+      c.setConfig({ show_history: true });
+    });
+    await card.locator(".week summary").press("Enter");
+    assert.equal(await card.locator(".week-row").count(), 7);
+    assert.match(await card.locator(".quality").innerText(), /7\/8/);
+    await audit();
+    assert(
+      await card
+        .locator(".week-row .track .noise")
+        .nth(1)
+        .evaluate((el) => el.clientHeight > 0 && el.clientWidth > 0),
+    );
+    await snap("week");
+    await card.evaluate((c) => c.setConfig({ show_history: true, days: 2 }));
+    assert(
+      await card
+        .locator(".week summary")
+        .evaluate((el) => el.matches(":focus") && el.parentNode.open),
+    );
+    await card.evaluate((c) => c.setConfig({ show_history: false }));
     await card.locator(".day").first().press("Enter");
     await card.locator(".seg").first().focus();
     await page.keyboard.press("ArrowRight");

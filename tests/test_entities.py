@@ -699,3 +699,16 @@ def test_partial_history_keeps_missing_hours_unknown():
     )
     hours, attrs = exposure(data, MIDDAY_NOW, DIRECTION_BR07, "noise_today")
     assert hours == 4 and not attrs["complete"] and attrs["covered_minutes"] == 240
+
+
+def test_multiple_explicit_alerts_do_not_repeat():
+    calls = []
+    bus = SimpleNamespace(
+        async_fire=lambda name, payload: calls.append(payload["warning_minutes"])
+    )
+    tracker = FraEvents(SimpleNamespace(bus=bus), DIRECTION_BR07, 60, (15, 120, 60))
+    data = _data()
+    tracker.update(None, data, EARLY_NOW.replace(hour=3))
+    for h, m in [(4, 0), (4, 1), (5, 0), (5, 1), (5, 45), (5, 46)]:
+        tracker.check_warning(data, EARLY_NOW.replace(hour=h, minute=m))
+    assert calls == [120, 60, 15]

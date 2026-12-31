@@ -163,6 +163,8 @@ show_hero: false
 | `show_totals` | boolean | `true` | Daily noise totals alongside day bars |
 | `show_legend` | boolean | `true` | Colour legend |
 | `show_now` | boolean | `true` | Current-time marker |
+| `show_history` | boolean | `false` | Expandable history for today and six previous days |
+| `show_quality` | boolean | `true` | Coverage status and sampled forecast matches |
 | `show_footer` | boolean | `true` | Source and update time |
 | `include_current` | boolean | `true` | Include the current and previously observed periods |
 | `noise_direction` | `auto` \| `BR 07` \| `BR 25` | `auto` | Override the direction for this card only |
@@ -305,7 +307,7 @@ switch. Use just one of these triggers for a single notification.
 
 Warnings use the same rule as the warning binary sensor, checked on refresh
 and once a minute. A start already inside the window at setup is silent.
-Repeated updates for that start stay silent, even if a slot disappears and
+Repeated updates for that start and threshold stay silent, even if a slot disappears and
 returns. A rescheduled start can produce another warning. A forecast that
 includes both directions can trigger a warning, but cannot confirm a switch.
 

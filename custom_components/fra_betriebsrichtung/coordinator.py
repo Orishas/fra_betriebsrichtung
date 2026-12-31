@@ -13,6 +13,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_EXTRA_WARNINGS,
     DOMAIN,
     FALLBACK_URL,
     UMWELTHAUS_URL,
@@ -27,6 +28,7 @@ from .parser import (
     parse_fallback,
     parse_umwelthaus,
 )
+from .verification import ForecastVerification
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -57,8 +59,12 @@ class FraBetriebsrichtungCoordinator(DataUpdateCoordinator[FraBetriebsrichtungDa
         )
         self._session = session
         self.history = DirectionHistory(hass, entry.entry_id)
+        self.verification = ForecastVerification(hass, entry.entry_id)
         self.events = FraEvents(
-            hass, configured_noise_direction(entry), configured_warning_minutes(entry)
+            hass,
+            configured_noise_direction(entry),
+            configured_warning_minutes(entry),
+            tuple(int(i) for i in entry.options.get(CONF_EXTRA_WARNINGS, [])),
         )
 
     async def _async_update_data(self) -> FraBetriebsrichtungData:
@@ -104,9 +110,11 @@ class FraBetriebsrichtungCoordinator(DataUpdateCoordinator[FraBetriebsrichtungDa
         data = merge_data(primary, fallback)
         if data is not None and data.has_any_data:
             now = dt_util.now()
+            periods = await self.history.async_record(data, now)
             data = replace(
                 data,
-                observed_periods=await self.history.async_record(data, now),
+                observed_periods=periods,
+                verification=await self.verification.async_score(data, periods, now),
                 health=SourceHealth(
                     primary_ok=primary is not None and primary.has_any_data,
                     fallback_ok=(
