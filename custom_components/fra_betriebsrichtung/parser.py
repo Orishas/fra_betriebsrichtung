@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import unquote_plus
 from zoneinfo import ZoneInfo
@@ -22,11 +22,17 @@ from .models import ForecastSlot, FraBetriebsrichtungData, SourceHealth
 
 AIRPORT_TZ = ZoneInfo("Europe/Berlin")
 
-_BR07_RE = re.compile(r"\b(?:BR|Betriebsrichtung)\s*0?7\b|\b07\s*\(Ost\)", re.IGNORECASE)
-_BR25_RE = re.compile(r"\b(?:BR|Betriebsrichtung)\s*25\b|\b25\s*\(West\)", re.IGNORECASE)
+_BR07_RE = re.compile(
+    r"\b(?:BR|Betriebsrichtung)\s*0?7\b|\b07\s*\(Ost\)", re.IGNORECASE
+)
+_BR25_RE = re.compile(
+    r"\b(?:BR|Betriebsrichtung)\s*25\b|\b25\s*\(West\)", re.IGNORECASE
+)
 
 # betriebsrichtungsprognose.de ships one chart config per runway axis.
-_BRP_CHART_RE = re.compile(r"window\.BRP_CHARTS\.push\(\s*(\{.*?\})\s*\)\s*;", re.DOTALL)
+_BRP_CHART_RE = re.compile(
+    r"window\.BRP_CHARTS\.push\(\s*(\{.*?\})\s*\)\s*;", re.DOTALL
+)
 
 # Only the east/west axis maps onto Frankfurt operating directions. The
 # north/south chart describes runway 18/36 and is skipped.
@@ -142,7 +148,9 @@ def _brp_slots(chart: dict[str, Any]) -> tuple[ForecastSlot, ...]:
         end = (
             _datetime_from_fallback_label(labels[index + 1])
             if index + 1 < count
-            else start + timedelta(hours=BRP_SLOT_HOURS)
+            else (start.astimezone(UTC) + timedelta(hours=BRP_SLOT_HOURS)).astimezone(
+                AIRPORT_TZ
+            )
         )
         if end is None or end <= start:
             continue
@@ -219,7 +227,9 @@ def merge_data(
     source = primary.source
     if uses_fallback and fallback.source:
         source = (
-            f"{primary.source}; {fallback.source}" if primary.source else fallback.source
+            f"{primary.source}; {fallback.source}"
+            if primary.source
+            else fallback.source
         )
 
     return FraBetriebsrichtungData(
@@ -324,7 +334,9 @@ def _parse_current_since_start(value: str | None) -> tuple[str | None, int | Non
 
     if parsed > now + timedelta(days=1):
         parsed = parsed.replace(year=parsed.year - 1)
-    duration = max(0, round((now - parsed).total_seconds() / 60))
+    duration = max(
+        0, round((now.astimezone(UTC) - parsed.astimezone(UTC)).total_seconds() / 60)
+    )
     return parsed.isoformat(), duration
 
 
@@ -352,7 +364,7 @@ def _parse_umwelthaus_slots(soup: BeautifulSoup) -> tuple[ForecastSlot, ...]:
         end_dt = (
             _period_datetime(periods[index + 1])
             if index + 1 < len(periods) and isinstance(periods[index + 1], dict)
-            else start_dt + timedelta(hours=8)
+            else (start_dt.astimezone(UTC) + timedelta(hours=8)).astimezone(AIRPORT_TZ)
         )
         if end_dt is None:
             continue

@@ -4,7 +4,7 @@
     name="viewport"
     content="width=device-width, initial-scale=1"
   />
-  <title>FRA Betriebsrichtung · Vorschau 0.7.1</title>
+  <title>FRA Betriebsrichtung · Vorschau 0.7.2</title>
   <style>
     * {
       box-sizing: border-box;
@@ -63,7 +63,7 @@
     }
   </style>
   <main>
-    <h1>Frankfurt · Vorschau 0.7.1</h1>
+    <h1>Frankfurt · Vorschau 0.7.2</h1>
     <nav>
       <select aria-label="Beispiel" id="sample">
         <option>Westbetrieb</option>
@@ -133,6 +133,14 @@
       card.hass = {
         locale: { language: "de", time_format: "24" },
         states: {
+          "binary_sensor.fra_betriebsrichtung_aircraft_noise": {
+            state: east ? "on" : "off",
+            last_updated: stamp,
+            attributes: {
+              noise_direction: "BR 07",
+              current_direction: current,
+            },
+          },
           "sensor.fra_betriebsrichtung_current_direction": {
             state: scenario === 4 ? "unavailable" : current,
             last_updated: stamp,

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 
 
 @dataclass(frozen=True)
@@ -15,6 +16,19 @@ class ForecastSlot:
     date: str | None = None
     start_iso: str | None = None
     end_iso: str | None = None
+
+    def bounds(self) -> tuple[datetime, datetime] | None:
+        """Return a positive interval in UTC, including across clock changes."""
+        if not self.start_iso or not self.end_iso:
+            return None
+        try:
+            start = datetime.fromisoformat(self.start_iso)
+            end = datetime.fromisoformat(self.end_iso)
+        except ValueError:
+            return None
+        if start.tzinfo is None or end.tzinfo is None or end <= start:
+            return None
+        return start.astimezone(UTC), end.astimezone(UTC)
 
     def as_dict(self) -> dict[str, str]:
         """Return the Home Assistant attribute representation."""
@@ -92,3 +106,16 @@ class FraBetriebsrichtungData:
     def has_any_data(self) -> bool:
         """Return whether this object contains any useful data."""
         return self.has_current or self.has_forecast
+
+    def usable_at(self, now: datetime) -> FraBetriebsrichtungData | None:
+        """Retain history for totals only while a valid forecast remains."""
+        if not self.forecast_slots:
+            return self
+        valid = [
+            (bounds, slot) for slot in self.forecast_slots if (bounds := slot.bounds())
+        ]
+        if any(end > now.astimezone(UTC) for (_, end), _ in valid):
+            return replace(self, forecast_slots=tuple(slot for _, slot in valid))
+        if self.has_current:
+            return replace(self, forecast_slots=(), forecast_summary=None)
+        return None

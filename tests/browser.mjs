@@ -103,6 +103,100 @@ try {
     assert(await card.locator(".empty").isVisible());
     assert(!(await card.locator(".airfield").count()));
     await page.selectOption("#sample", { index: 0 });
+    // A compact pointer selection becomes the keyboard navigation origin.
+    const bar = card.locator(".track.bar");
+    const last = bar.locator(".seg").last();
+    if (width < 800) await last.tap();
+    else await last.click();
+    assert(await last.evaluate((el) => el.classList.contains("selected")));
+    const selectedDescription = () =>
+      card.evaluate((c) =>
+        c._segmentDescription(c.shadowRoot.querySelector(".selected").dataset),
+      );
+    assert.equal(
+      await card.locator(".tooltip").innerText(),
+      await selectedDescription(),
+    );
+    await page.keyboard.press("ArrowLeft");
+    assert(!(await last.evaluate((el) => el.classList.contains("selected"))));
+    assert.equal(
+      await card.locator(".tooltip").innerText(),
+      await selectedDescription(),
+    );
+
+    // Ten days with only one hour of coverage on the final day.
+    await card.evaluate((c) => {
+      c.style.width = "270px";
+      const today = new Date(Date.now());
+      const at = (i, h = 0) =>
+        new Date(
+          today.getFullYear(),
+          today.getMonth(),
+          today.getDate() + i,
+          h,
+        ).toISOString();
+      c._hass.states["sensor.fra_betriebsrichtung_forecast"].attributes.slots =
+        Array.from({ length: 10 }, (_, i) => ({
+          start: at(i),
+          end: i === 9 ? at(9, 1) : at(i + 1),
+          direction: i % 2 ? "BR 07" : "BR 25",
+        }));
+      c.setConfig({ layout: "compact", days: 10 });
+    });
+    const checkAlignment = () =>
+      card.evaluate((c) => {
+        const root = c.shadowRoot;
+        const bounds = (el) => el.getBoundingClientRect();
+        const bar = root.querySelector(".bar");
+        const ticks = root.querySelector(".ticks");
+        const controls = [...ticks.querySelectorAll("button")];
+        return (
+          controls.length === 10 &&
+          Math.abs(bounds(bar).width - bounds(ticks).width) < 1 &&
+          controls.every((button) => {
+            const segment = bar.querySelector(
+              '[data-start="' + button.dataset.day + '"]',
+            );
+            return (
+              segment &&
+              Math.abs(bounds(segment).x - bounds(button).x) < 1 &&
+              bounds(button).width >= 24
+            );
+          })
+        );
+      });
+    assert(await checkAlignment());
+    await card.locator(".ticks button").last().focus();
+    assert(
+      await card.locator(".compact-scroll").evaluate((el) => el.scrollLeft > 0),
+    );
+    assert(await checkAlignment());
+    await snap("ten-days");
+    await page.keyboard.press("Shift+Tab");
+    await card.locator(".track.bar").focus();
+    for (let i = 0; i < 9; i++) await page.keyboard.press("ArrowRight");
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    assert(await card.locator(".tooltip.visible").count());
+    assert.equal(
+      await card.locator(".tooltip").innerText(),
+      await selectedDescription(),
+    );
+    await card.evaluate((c) => {
+      c.style.width = "";
+      delete c._hass.states[
+        "binary_sensor.fra_betriebsrichtung_aircraft_noise"
+      ];
+      c.setConfig({ days: 3 });
+    });
+    assert.match(await card.locator(".empty").innerText(), /Lärmrichtung/);
+    assert.equal(await card.locator(".prediction, .phases").count(), 0);
+    await audit();
+    await snap("neutral");
     await card.evaluate((c) => {
       c.style.width = "270px";
       c.setConfig({ days: 10 });

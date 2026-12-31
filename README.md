@@ -95,7 +95,8 @@ tap or slide across the timeline for times. Keyboard users can focus a segment
 with Tab, move along its row with the arrow keys and close details with Escape.
 
 Select a day or its noise total to inspect exact intervals. In compact mode,
-select the date below the bar. Totals reflect covered time, including the
+select the date below the bar. Dates and segments scroll together on narrow
+cards. Intervals crossing midnight show both dates. Totals reflect covered time, including the
 current period when available. A lower bound (≥) excludes transitions and
 missing data. An unknown total means no noise is confirmed in incomplete data.
 Times follow the browser calendar, including daylight saving changes.
@@ -156,7 +157,10 @@ show_hero: false
 The visual editor exposes these options. `show_runway`, `show_progress` and
 `show_phases` require `show_hero`. A card override never changes the sensors
 or the events used by your automations. If automatic detection picks the
-wrong entities, set all three entity IDs explicitly.
+wrong entities, set all three entity IDs explicitly. A missing explicit ID
+produces a message instead of switching sensors. Without a known noise
+direction, the timeline distinguishes BR 07 and BR 25 and omits personal
+noise predictions and totals.
 
 ### Theming
 
@@ -192,7 +196,7 @@ entities:
 | Entity | English name | State | Purpose |
 | --- | --- | --- | --- |
 | `sensor.fra_betriebsrichtung_current_direction` | Operating direction | `BR 07` / `BR 25` | Current operating direction |
-| `sensor.fra_betriebsrichtung_forecast` | Forecast | Direction, transition or summary | Next slot starting at or after the current time, or a summary when no slots are available |
+| `sensor.fra_betriebsrichtung_forecast` | Forecast | Direction, transition or summary | Next start, then the final active slot until it ends, or a summary for text-only forecasts |
 | `sensor.fra_betriebsrichtung_next_aircraft_noise` | Next aircraft noise | timestamp | Start of the next forecast slot matching your noise direction |
 | `binary_sensor.fra_betriebsrichtung_aircraft_noise` | Aircraft noise | `on` / `off` | Current direction matches your configured noise direction |
 | `binary_sensor.fra_betriebsrichtung_aircraft_noise_warning` | Aircraft noise warning | `on` / `off` | Aircraft noise is forecast within your warning window |
@@ -403,7 +407,9 @@ The integration recalculates warnings and upcoming slots locally once a minute.
 This does not increase the polling rate. A manual refresh waits for a new fetch.
 
 The fallback source is used when primary data is incomplete or unavailable,
-including when the primary page provides only a summary without forecast slots.
+including when the primary page provides only a summary or all intervals have
+ended. An expired fallback forecast is discarded too. A final active slot
+can still be displayed without generating a new start or warning.
 
 The fallback estimates future operating direction from wind data. It cannot
 confirm the current direction. The integration skips weak tendencies and

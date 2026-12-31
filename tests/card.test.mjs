@@ -375,3 +375,67 @@ test("fallback provenance is visible", () => {
     "Umwelthaus; betriebsrichtungsprognose.de";
   assert.match(render(states), /Ersatzquelle/);
 });
+
+test("missing noise settings preserve operating directions without guessing exposure", () => {
+  const states = forecastStates([
+    { start: atDay(1, 0), end: atDay(2, 0), direction: "BR 07" },
+  ]);
+  delete states["binary_sensor.fra_betriebsrichtung_aircraft_noise"];
+  const html = render(states);
+  assert.match(html, /class="state">BR 25/);
+  assert.match(html, /Lärmrichtung/);
+  assert.doesNotMatch(html, /Ruhig|Fluglärm|class="phases"|class="prediction"/);
+  assert.ok(kinds(html).includes("east"));
+  assert.match(
+    render(states, { noise_direction: "BR 25" }),
+    /class="sub">Fluglärm/,
+  );
+});
+
+test("explicit missing IDs never fall back to a different sensor", () => {
+  const states = forecastStates([
+    { start: atDay(1, 0), end: atDay(2, 0), direction: "BR 07" },
+  ]);
+  for (const key of ["direction_entity", "forecast_entity", "noise_entity"]) {
+    const html = render(states, { [key]: "sensor.fehlend" });
+    assert.match(html, /sensor\.fehlend nicht gefunden/);
+    if (key === "forecast_entity") assert.deepEqual(kinds(html), []);
+    if (key === "noise_entity")
+      assert.doesNotMatch(html, /class="sub">Fluglärm/);
+  }
+});
+
+test("ambiguous noise detection and unavailable noise sensors require a choice", () => {
+  const states = forecastStates([]);
+  const noise = states["binary_sensor.fra_betriebsrichtung_aircraft_noise"];
+  delete states["binary_sensor.fra_betriebsrichtung_aircraft_noise"];
+  states["binary_sensor.fra_betriebsrichtung_alt"] = noise;
+  states["binary_sensor.fra_betriebsrichtung_neu"] = noise;
+  assert.match(render(states), /Lärmrichtung/);
+  assert.match(
+    render(states, { noise_entity: "binary_sensor.fra_betriebsrichtung_alt" }),
+    /class="sub">Fluglärm/,
+  );
+  noise.state = "unavailable";
+  assert.match(
+    render(states, { noise_entity: "binary_sensor.fra_betriebsrichtung_alt" }),
+    /Lärmrichtung/,
+  );
+});
+
+test("multi-day tooltip identifies both dates, even for equal clock times", () => {
+  const card = new Card();
+  card._hass = { locale: { language: "de", time_format: "24" } };
+  const describe = (end) =>
+    card._segmentDescription({
+      start: +new Date(2026, 6, 12, 12),
+      end: +end,
+      kind: "quiet",
+      direction: "BR 25",
+    });
+  assert.match(
+    describe(new Date(2026, 6, 13, 12)),
+    /12\.7\..*12:00.*13\.7\..*12:00/,
+  );
+  assert.match(describe(new Date(2026, 6, 12, 15)), /12:00–15:00/);
+});

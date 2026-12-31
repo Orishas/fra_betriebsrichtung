@@ -572,3 +572,15 @@ def test_refresh_service_refresh_failure_raises() -> None:
 
     with pytest.raises(HomeAssistantError):
         asyncio.run(_async_handle_refresh(hass, SimpleNamespace(return_response=True)))
+
+
+def test_last_active_forecast_stays_visible_without_a_future_start(monkeypatch):
+    data = replace(_data(), forecast_slots=_slots()[:1])
+    forecast = FraBetriebsrichtungSensor(SimpleNamespace(data=data), SENSORS[1])
+    _patch_entity_now(monkeypatch, MIDDAY_NOW)
+    assert forecast.available and forecast.native_value == DIRECTION_BR07
+    assert "next_slot" not in forecast.extra_state_attributes
+    assert first_forecast_slot(data) is None
+    assert next_noise_slot(data, DIRECTION_BR07) is None
+    _patch_entity_now(monkeypatch, MIDDAY_NOW.replace(hour=14))
+    assert not forecast.available

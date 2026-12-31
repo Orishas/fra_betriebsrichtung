@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from math import ceil
 from typing import Any
 
@@ -74,6 +74,19 @@ def first_forecast_slot(
     if data is None or not data.forecast_slots:
         return None
     return _first_matching_slot(data.forecast_slots, now or dt_util.now())
+
+
+def display_forecast_slot(
+    data: FraBetriebsrichtungData, now: datetime
+) -> ForecastSlot | None:
+    """Prefer the next start, retaining the final active interval until its end."""
+    if upcoming := first_forecast_slot(data, now):
+        return upcoming
+    instant = now.astimezone(UTC)
+    for slot in data.forecast_slots:
+        if (bounds := slot.bounds()) and bounds[0] <= instant < bounds[1]:
+            return slot
+    return None
 
 
 def next_noise_slot(

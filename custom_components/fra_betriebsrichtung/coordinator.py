@@ -73,6 +73,8 @@ class FraBetriebsrichtungCoordinator(DataUpdateCoordinator[FraBetriebsrichtungDa
             errors.append(f"Umwelthaus: {err}")
             _LOGGER.debug("Failed to parse primary source", exc_info=err)
 
+        if primary is not None:
+            primary = primary.usable_at(dt_util.now())
         if primary is None or not (primary.has_current and primary.forecast_slots):
             fallback_attempted = True
             try:
@@ -82,6 +84,8 @@ class FraBetriebsrichtungCoordinator(DataUpdateCoordinator[FraBetriebsrichtungDa
                 errors.append(f"betriebsrichtungsprognose.de: {err}")
                 _LOGGER.debug("Failed to parse fallback source", exc_info=err)
 
+        if fallback is not None:
+            fallback = fallback.usable_at(dt_util.now())
         data = merge_data(primary, fallback)
         if data is not None and data.has_any_data:
             data = replace(
