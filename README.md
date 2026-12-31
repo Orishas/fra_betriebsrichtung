@@ -202,6 +202,23 @@ direction from the integration, and shows:
 - a forecast timeline where segment width follows real slot duration, missing
   forecast slots stay visible as gaps, and a marker shows the current time
 
+Solid segments indicate quiet periods, diagonal stripes indicate noise, dots
+indicate transitions and dashed outlines indicate missing forecasts. Hover,
+tap or slide across the timeline for times. Keyboard users can focus a segment
+with Tab, move along its row with the arrow keys and close details with Escape.
+
+Select a day or its noise total to inspect exact intervals. In compact mode,
+select the date below the bar. Totals reflect covered time, including the
+current period when available. A lower bound (≥) excludes transitions and
+missing data. An unknown total means no noise is confirmed in incomplete data.
+Times follow the browser calendar, including daylight saving changes.
+
+The aircraft diagram is schematic. The progress bar shows elapsed time from
+the reported start to the next expected change when coverage is continuous.
+Phase durations are lower bounds if the forecast ends mid-phase. The footer
+distinguishes the age of the HA state from the source timestamp and marks
+wind-model fallback data.
+
 ### Layouts
 
 `days` (default) draws one row per day on a 24-hour scale, which makes "quiet on
@@ -232,6 +249,10 @@ show_hero: false
 | `icon` | string | `mdi:airplane-takeoff` | Header icon |
 | `show_header` | boolean | `true` | Title row |
 | `show_hero` | boolean | `true` | Current state and next change |
+| `show_runway` | boolean | `true` | Show the runway diagram in the status area |
+| `show_progress` | boolean | `true` | Show progress towards an expected change |
+| `show_phases` | boolean | `true` | Next noise and quiet periods in the status area |
+| `show_totals` | boolean | `true` | Daily noise totals alongside day bars |
 | `show_legend` | boolean | `true` | Colour legend |
 | `show_now` | boolean | `true` | Current-time marker |
 | `show_footer` | boolean | `true` | Source and update time |
@@ -250,6 +271,7 @@ variables in your theme:
 
 ```yaml
 my_theme:
+  fra-sky-color: "#55b7dc"
   fra-noise-color: "#c62828"
   fra-quiet-color: "#2e7d32"
   fra-mixed-color: "#ef6c00"
@@ -317,6 +339,8 @@ the forecast shows a gap rather than a guess.
 python -m pytest tests        # unit tests with stubs
 python -m pytest core_tests   # real HA Core with offline HTML fixtures
 node --test tests/card.test.mjs   # dashboard card tests
+# With Playwright, Chromium and axe-core installed
+node tests/browser.mjs
 ```
 
 ## Acknowledgements

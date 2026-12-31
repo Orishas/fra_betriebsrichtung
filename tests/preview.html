@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="de">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  />
+  <title>FRA Betriebsrichtung · Vorschau 0.7.0</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #e8eef3;
+      font:
+        15px -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
+      color: #142e40;
+      --primary-text-color: #102c40;
+      --card-background-color: #fff;
+      --divider-color: #d6e0e6;
+    }
+    body.dark {
+      color-scheme: dark;
+      --card-background-color: #172733;
+      --primary-text-color: #f1f8ff;
+      --divider-color: #3e515f;
+      background: #0a151d;
+      color: #eef6fa;
+    }
+    main {
+      width: min(100% - 24px, 465px);
+      margin: 24px auto;
+    }
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 12px 0 16px;
+    }
+    select,
+    button {
+      padding: 9px 10px;
+      background: var(--card-background-color);
+      border: 1px solid var(--divider-color);
+      color: inherit;
+      border-radius: 10px;
+      font: inherit;
+    }
+    h1 {
+      font-size: 18px;
+    }
+    p,
+    output {
+      font-size: 13px;
+      line-height: 1.55;
+    }
+    output {
+      display: block;
+      margin-top: 12px;
+    }
+  </style>
+  <main>
+    <h1>Frankfurt · Vorschau 0.7.0</h1>
+    <nav>
+      <select aria-label="Beispiel" id="sample">
+        <option>Westbetrieb</option>
+        <option>Ostbetrieb</option>
+        <option>Ersatzquelle</option>
+        <option>Veraltet</option>
+        <option>Ausfall</option>
+      </select>
+      <button id="theme">Dunkel</button><button id="layout">Kompakt</button>
+    </nav>
+    <fra-betriebsrichtung-card></fra-betriebsrichtung-card>
+    <output></output>
+    <p>
+      Beispieldaten vom 9. Juli, 10:30 Uhr. Tippe auf einen Tag oder die Stunden
+      rechts, um alle Zeiträume zu sehen.
+    </p>
+  </main>
+  <script>
+    customElements.define(
+      "ha-card",
+      class extends HTMLElement {
+        connectedCallback() {
+          this.style.cssText =
+            "display:block;position:relative;background:var(--card-background-color);border-radius:20px;box-shadow:0 6px 24px #09283a0c";
+        }
+      },
+    );
+    customElements.define(
+      "ha-icon",
+      class extends HTMLElement {
+        connectedCallback() {
+          this.innerHTML =
+            '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M2 19h20v2H2zM3 9l4 2 4-1-5-6 3-1 7 6 5-1q3 1 0 3L6 15z"/></svg>';
+        }
+      },
+    );
+  </script>
+  <script src="../custom_components/fra_betriebsrichtung/www/fra-betriebsrichtung-card.js"></script>
+  <script>
+    const now = new Date(2026, 6, 9, 10, 30);
+    Date.now = () => +now;
+    const at = (h) => new Date(2026, 6, 9, h).toISOString();
+    const card = document.querySelector("fra-betriebsrichtung-card");
+    const sample = document.querySelector("#sample"),
+      theme = document.querySelector("#theme"),
+      layout = document.querySelector("#layout");
+    let compact = false;
+    function render() {
+      const scenario = sample.selectedIndex,
+        east = scenario === 1;
+      const current = east ? "BR 07" : "BR 25",
+        other = east ? "BR 25" : "BR 07";
+      const slots = [0, 14, 21, 32, 36, 45, 54, 66, 72, 84, 108, 120].flatMap(
+        (h, i, a) =>
+          i && i !== 7
+            ? [
+                {
+                  start: at(a[i - 1]),
+                  end: at(h),
+                  direction:
+                    i === 4 ? "BR 07 / BR 25" : i % 2 ? current : other,
+                },
+              ]
+            : [],
+      );
+      const stamp = at(scenario === 3 ? 1 : 10);
+      card.hass = {
+        locale: { language: "de", time_format: "24" },
+        states: {
+          "sensor.fra_betriebsrichtung_current_direction": {
+            state: scenario === 4 ? "unavailable" : current,
+            last_updated: stamp,
+            attributes: {
+              current_since_start: at(-2),
+              current_duration_minutes: 750,
+            },
+          },
+          "sensor.fra_betriebsrichtung_forecast": {
+            last_updated: new Date(+new Date(stamp) + scenario).toISOString(),
+            state: scenario === 4 ? "unavailable" : other,
+            attributes: {
+              slots,
+              source:
+                scenario === 2 ? "betriebsrichtungsprognose.de" : "Umwelthaus",
+              last_update:
+                scenario === 3 ? "09.07.2026 01:00" : "09.07.2026 10:00",
+            },
+          },
+        },
+      };
+      if (card._config.layout !== (compact ? "compact" : "days"))
+        card.setConfig({ layout: compact ? "compact" : "days" });
+    }
+    sample.onchange = render;
+    theme.onclick = () => {
+      theme.textContent = document.body.classList.toggle("dark")
+        ? "Hell"
+        : "Dunkel";
+    };
+    layout.onclick = () => {
+      compact = !compact;
+      layout.textContent = compact ? "Tage" : "Kompakt";
+      render();
+    };
+    card.addEventListener(
+      "hass-more-info",
+      (e) =>
+        (document.querySelector("output").textContent =
+          "Home Assistant öffnet hier " + e.detail.entityId),
+    );
+    render();
+  </script>
+</html>

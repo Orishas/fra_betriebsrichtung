@@ -27,3 +27,6 @@ jobs:
         with:
           node-version: "24"
       - run: node --test tests/card.test.mjs
+      - run: npm install --no-save --ignore-scripts playwright@1.66.0 axe-core@4.14.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/browser.mjs

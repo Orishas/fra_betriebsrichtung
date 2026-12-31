@@ -43,7 +43,11 @@ globalThis.HTMLElement = class {
   dispatchEvent() {}
 };
 globalThis.customElements = { get: () => undefined, define: () => {} };
-globalThis.window = { customCards: [], setInterval: () => 0, clearInterval: () => {} };
+globalThis.window = {
+  customCards: [],
+  setInterval: () => 0,
+  clearInterval: () => {},
+};
 globalThis.document = { createElement: () => ({}) };
 globalThis.CustomEvent = class {};
 
@@ -69,7 +73,11 @@ function forecastStates(slots, extra = {}) {
     "sensor.fra_betriebsrichtung_forecast": {
       state: "BR 25",
       last_updated: now,
-      attributes: { slots, source: "Umwelthaus", last_update: "Donnerstag, 6 Uhr" },
+      attributes: {
+        slots,
+        source: "Umwelthaus",
+        last_update: "Donnerstag, 6 Uhr",
+      },
     },
     "sensor.fra_betriebsrichtung_current_direction": {
       state: "BR 25",
@@ -121,8 +129,14 @@ test("segment width follows slot duration, not slot count", () => {
     segments.map((segment) => segment.kind),
     ["noise", "quiet"],
   );
-  assert.ok(Math.abs(segments[0].width - 25) < 0.01, "6 h slot covers a quarter");
-  assert.ok(Math.abs(segments[1].width - 75) < 0.01, "18 h slot covers the rest");
+  assert.ok(
+    Math.abs(segments[0].width - 25) < 0.01,
+    "6 h slot covers a quarter",
+  );
+  assert.ok(
+    Math.abs(segments[1].width - 75) < 0.01,
+    "18 h slot covers the rest",
+  );
 });
 
 test("missing slots become a visible gap instead of stretching neighbours", () => {
@@ -146,7 +160,11 @@ test("missing slots become a visible gap instead of stretching neighbours", () =
 test("transition slots are classified as a change, not as noise", () => {
   const html = render(
     forecastStates([
-      { direction: "BR 07/BR 25", start: hoursFromNow(-1), end: hoursFromNow(7) },
+      {
+        direction: "BR 07/BR 25",
+        start: hoursFromNow(-1),
+        end: hoursFromNow(7),
+      },
     ]),
   );
   assert.ok(kinds(html).includes("mixed"));
@@ -156,12 +174,14 @@ test("noise direction is taken from the integration, not from card config", () =
   const states = forecastStates([
     { direction: "BR 07", start: hoursFromNow(-1), end: hoursFromNow(7) },
   ]);
-  states["binary_sensor.fra_betriebsrichtung_aircraft_noise"].attributes.noise_direction =
-    "BR 07";
+  states[
+    "binary_sensor.fra_betriebsrichtung_aircraft_noise"
+  ].attributes.noise_direction = "BR 07";
   assert.ok(kinds(render(states)).includes("noise"));
 
-  states["binary_sensor.fra_betriebsrichtung_aircraft_noise"].attributes.noise_direction =
-    "BR 25";
+  states[
+    "binary_sensor.fra_betriebsrichtung_aircraft_noise"
+  ].attributes.noise_direction = "BR 25";
   assert.ok(kinds(render(states)).includes("quiet"));
 });
 
@@ -183,7 +203,10 @@ test("both layouts render without undefined values", () => {
       ]),
       { layout },
     );
-    assert.ok(!/undefined|NaN|Invalid Date/.test(html), `${layout} layout is clean`);
+    assert.ok(
+      !/undefined|NaN|Invalid Date/.test(html),
+      `${layout} layout is clean`,
+    );
   }
 });
 
@@ -204,7 +227,8 @@ test("stale forecast data is flagged", () => {
   const states = forecastStates([
     { direction: "BR 25", start: hoursFromNow(-2), end: hoursFromNow(6) },
   ]);
-  states["sensor.fra_betriebsrichtung_forecast"].last_updated = hoursFromNow(-30);
+  states["sensor.fra_betriebsrichtung_forecast"].last_updated =
+    hoursFromNow(-30);
   assert.match(render(states), /footer stale/);
 });
 
@@ -212,4 +236,142 @@ test("invalid configuration is rejected", () => {
   const card = new Card();
   assert.throws(() => card.setConfig({ layout: "spiral" }), /layout/);
   assert.throws(() => card.setConfig({ days: 0 }), /days/);
+});
+
+test("missing readings never claim quiet conditions", () => {
+  const states = forecastStates([]);
+  states["sensor.fra_betriebsrichtung_current_direction"].state = "unavailable";
+  const html = render(states);
+  assert.match(html, /Unbekannt/);
+  assert.doesNotMatch(html, /Ruhig seit|Kein Wechsel in Sicht/);
+  assert.deepEqual(kinds(html), []);
+});
+
+test("a forecast starting at noon leaves the morning empty", () => {
+  const html = render(
+    forecastStates([
+      { direction: "BR 07", start: atDay(1, 12), end: atDay(1, 18) },
+    ]),
+    { include_current: false },
+  );
+  assert.deepEqual(trackSegments(html, 1), [
+    { kind: "gap", width: 50 },
+    { kind: "quiet", width: 25 },
+    { kind: "gap", width: 25 },
+  ]);
+});
+
+test("direction and forecast controls are native buttons with time labels", () => {
+  const html = render(
+    forecastStates([
+      { direction: "BR 07", start: atDay(1, 0), end: atDay(1, 18) },
+    ]),
+  );
+  assert.match(html, /<button [^>]*class="hero"/);
+  assert.match(html, /<button [^>]*class="name"/);
+  assert.match(html, /aria-label="[^"]*BR 07[^"]*00:00–18:00/);
+});
+
+test("custom labels and source text stay literal", () => {
+  const states = forecastStates([]);
+  states["sensor.fra_betriebsrichtung_current_direction"].attributes.label =
+    "<West>";
+  states["sensor.fra_betriebsrichtung_forecast"].attributes.source = "A & B";
+  const html = render(states, { title: "<FRA>" });
+  assert.match(html, /&lt;FRA&gt;/);
+  assert.match(html, /&lt;West&gt;/);
+  assert.match(html, /A &amp; B/);
+});
+
+test("the noise status remains visible when its duration is unknown", () => {
+  const states = forecastStates([]);
+  delete states["sensor.fra_betriebsrichtung_current_direction"].attributes
+    .current_duration_minutes;
+  delete states["sensor.fra_betriebsrichtung_current_direction"].attributes
+    .current_since_start;
+  assert.match(render(states), /class="sub">Fluglärm</);
+});
+
+test("unavailable forecasts do not reuse old slots", () => {
+  const states = forecastStates([
+    { direction: "BR 07", start: atDay(1, 0), end: atDay(2, 0) },
+  ]);
+  states["sensor.fra_betriebsrichtung_forecast"].state = "unavailable";
+  assert.deepEqual(kinds(render(states)), []);
+});
+
+test("the day grid respects both Frankfurt clock changes", () => {
+  const prior = process.env.TZ;
+  try {
+    process.env.TZ = "Europe/Berlin";
+    for (const [month, day, hours] of [
+      [2, 29, 23],
+      [9, 25, 25],
+    ]) {
+      const start = new Date(2026, month, day);
+      const end = new Date(2026, month, day + 1);
+      const card = new Card();
+      card._hass = { locale: { language: "de", time_format: "24" } };
+      const html = card._daysHtml(
+        [{ start, end, kind: "noise", direction: "BR 07" }],
+        +start,
+      );
+      assert.match(html, new RegExp("Zeitumstellung · " + hours + " h"));
+      assert.match(html, new RegExp("Fluglärm · " + hours + " h"));
+      assert.equal((html.match(/class="day"/g) || []).length, 1);
+    }
+  } finally {
+    if (prior === undefined) delete process.env.TZ;
+    else process.env.TZ = prior;
+  }
+});
+
+test("incompatible directions leave only their overlap unknown", () => {
+  const states = forecastStates([
+    { start: atDay(1, 0), end: atDay(1, 12), direction: "BR 07" },
+    { start: atDay(1, 6), end: atDay(2, 0), direction: "BR 25" },
+  ]);
+  assert.deepEqual(trackSegments(render(states), 1), [
+    { kind: "quiet", width: 25 },
+    { kind: "gap", width: 25 },
+    { kind: "noise", width: 50 },
+  ]);
+});
+
+test("runway, phases, progress and totals are configurable", () => {
+  const states = forecastStates([
+    { start: hoursFromNow(-2), end: hoursFromNow(3), direction: "BR 25" },
+    { start: hoursFromNow(3), end: hoursFromNow(12), direction: "BR 07" },
+  ]);
+  const html = render(states);
+  assert.match(html, /Westbetrieb/);
+  assert.match(html, /class="progress"/);
+  assert.match(html, /class="airfield"/);
+  assert.match(html, /class="phases"/);
+  assert.doesNotMatch(
+    render(states, {
+      show_runway: false,
+      show_progress: false,
+      show_phases: false,
+      show_totals: false,
+    }),
+    /class="(airfield|progress|phases)"/,
+  );
+});
+
+test("a gap leaves remaining quiet time unknown", () => {
+  const html = render(
+    forecastStates([
+      { direction: "BR 07", start: hoursFromNow(3), end: hoursFromNow(12) },
+    ]),
+    { noise_direction: "BR 07" },
+  );
+  assert.doesNotMatch(html, /Noch ruhig für|class="progress"/);
+});
+
+test("fallback provenance is visible", () => {
+  const states = forecastStates([]);
+  states["sensor.fra_betriebsrichtung_forecast"].attributes.source =
+    "Umwelthaus; betriebsrichtungsprognose.de";
+  assert.match(render(states), /Ersatzquelle/);
 });
