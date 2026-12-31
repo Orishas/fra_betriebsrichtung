@@ -287,6 +287,8 @@ test("the noise status remains visible when its duration is unknown", () => {
   const states = forecastStates([]);
   delete states["sensor.fra_betriebsrichtung_current_direction"].attributes
     .current_duration_minutes;
+  delete states["sensor.fra_betriebsrichtung_current_direction"].attributes
+    .current_since_start;
   assert.match(render(states), /class="sub">Fluglärm</);
 });
 
@@ -296,4 +298,80 @@ test("unavailable forecasts do not reuse old slots", () => {
   ]);
   states["sensor.fra_betriebsrichtung_forecast"].state = "unavailable";
   assert.deepEqual(kinds(render(states)), []);
+});
+
+test("the day grid respects both Frankfurt clock changes", () => {
+  const prior = process.env.TZ;
+  try {
+    process.env.TZ = "Europe/Berlin";
+    for (const [month, day, hours] of [
+      [2, 29, 23],
+      [9, 25, 25],
+    ]) {
+      const start = new Date(2026, month, day);
+      const end = new Date(2026, month, day + 1);
+      const card = new Card();
+      card._hass = { locale: { language: "de", time_format: "24" } };
+      const html = card._daysHtml(
+        [{ start, end, kind: "noise", direction: "BR 07" }],
+        +start,
+      );
+      assert.match(html, new RegExp("Zeitumstellung · " + hours + " h"));
+      assert.match(html, new RegExp("Fluglärm · " + hours + " h"));
+      assert.equal((html.match(/class="day"/g) || []).length, 1);
+    }
+  } finally {
+    if (prior === undefined) delete process.env.TZ;
+    else process.env.TZ = prior;
+  }
+});
+
+test("incompatible directions leave only their overlap unknown", () => {
+  const states = forecastStates([
+    { start: atDay(1, 0), end: atDay(1, 12), direction: "BR 07" },
+    { start: atDay(1, 6), end: atDay(2, 0), direction: "BR 25" },
+  ]);
+  assert.deepEqual(trackSegments(render(states), 1), [
+    { kind: "quiet", width: 25 },
+    { kind: "gap", width: 25 },
+    { kind: "noise", width: 50 },
+  ]);
+});
+
+test("runway, phases, progress and totals are configurable", () => {
+  const states = forecastStates([
+    { start: hoursFromNow(-2), end: hoursFromNow(3), direction: "BR 25" },
+    { start: hoursFromNow(3), end: hoursFromNow(12), direction: "BR 07" },
+  ]);
+  const html = render(states);
+  assert.match(html, /Westbetrieb/);
+  assert.match(html, /class="progress"/);
+  assert.match(html, /class="airfield"/);
+  assert.match(html, /class="phases"/);
+  assert.doesNotMatch(
+    render(states, {
+      show_runway: false,
+      show_progress: false,
+      show_phases: false,
+      show_totals: false,
+    }),
+    /class="(airfield|progress|phases)"/,
+  );
+});
+
+test("a gap leaves remaining quiet time unknown", () => {
+  const html = render(
+    forecastStates([
+      { direction: "BR 07", start: hoursFromNow(3), end: hoursFromNow(12) },
+    ]),
+    { noise_direction: "BR 07" },
+  );
+  assert.doesNotMatch(html, /Noch ruhig für|class="progress"/);
+});
+
+test("fallback provenance is visible", () => {
+  const states = forecastStates([]);
+  states["sensor.fra_betriebsrichtung_forecast"].attributes.source =
+    "Umwelthaus; betriebsrichtungsprognose.de";
+  assert.match(render(states), /Ersatzquelle/);
 });

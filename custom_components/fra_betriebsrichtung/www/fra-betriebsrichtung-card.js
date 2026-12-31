@@ -5,13 +5,17 @@
  * automatically as a Lovelace resource. No build step, no dependencies.
  */
 
-const CARD_VERSION = "0.6.3";
+const CARD_VERSION = "0.7.0";
 const MINUTE_MS = 60000;
 const DAY_MS = 86400000;
 
 const DEFAULT_CONFIG = {
   layout: "days",
   days: 5,
+  show_runway: true,
+  show_progress: true,
+  show_phases: true,
+  show_totals: true,
   show_header: true,
   show_hero: true,
   show_legend: true,
@@ -152,6 +156,7 @@ const STYLES = `
     overflow: hidden;
   }
   .track.bar { height: 32px; }
+  .track.bar .seg { display:grid;place-items:center; }
   .seg {
     height: 100%;
     min-width: 0;
@@ -162,7 +167,7 @@ const STYLES = `
     font-weight: 600;
     text-align: center;
   }
-  .seg:focus-visible, .seg:hover { outline: 2px solid white; outline-offset: -3px; box-shadow: inset 0 0 0 1px var(--fra-ink); }
+  .seg:focus-visible, .seg.selected, .seg:hover { outline: 2px solid white; outline-offset: -3px; box-shadow: inset 0 0 0 1px var(--fra-ink); }
   .noise { background: repeating-linear-gradient(120deg, transparent 0 5px, #0002 5px 7px), var(--fra-noise); }
   .quiet { background: var(--fra-quiet); }
   .mixed { background: radial-gradient(#0005 1px, transparent 1.5px) 0 0 / 5px 5px, var(--fra-mixed); }
@@ -201,6 +206,83 @@ const STYLES = `
     .next { text-align: left; }
     .day, .inset { --fra-day: 5.75em; }
     .header { flex-wrap: wrap; }
+  }
+  .sky {
+    --fra-sky: color-mix(in srgb, var(--fra-sky-color,#55b7dc) 24%, var(--fra-paper));
+    margin: -16px -16px 6px;
+    padding: 16px;
+    background: linear-gradient(155deg,var(--fra-sky),var(--fra-paper) 83%);
+    border-radius: inherit; border-bottom-left-radius:0; border-bottom-right-radius:0;
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+  }
+  .sky .header { margin: 0 0 8px; position: relative; z-index: 1; }
+  .sky .name { font-weight: 550; font-size: 15px; }
+  .sky .hero { display:block;position:relative;text-align:left;border:0;margin:0;padding:4px 0 0; }
+  .sky .state { font-size:clamp(34px,10cqi,48px);font-weight:550;letter-spacing:-.035em;line-height:1.04; }
+  .sky .mode { display:block;font-size:17px;font-weight:500;margin-top:3px; }
+  .sky .sub { margin-top:7px; color:inherit; }
+  .airfield { position:absolute; width:49%; max-width:225px; height:148px; right:-8px; bottom:-14px; color:var(--fra-ink); z-index:-1; }
+  .outlook { margin-top:20px; }
+  .prediction,.phases>div { display:flex;align-items:baseline;justify-content:space-between;gap:8px; }
+  .prediction { font-size:15px;font-weight:550; }
+  .prediction b { font-size:20px;line-height:1.15;letter-spacing:-.015em; }
+  .prediction b,.phases b { text-align:right; }
+  .remaining { color:var(--fra-muted); margin-top:2px; }
+  .progress { height:5px;border-radius:4px;background:var(--fra-track);margin-top:11px; }
+  .progress i { display:block;height:100%;border-radius:inherit;position:relative; }
+  .progress i:after { content:""; position:absolute;right:-4px;top:-3px;border-radius:50%;background:var(--fra-ink);width:9px;height:9px;border:1px solid var(--fra-paper); }
+  .phases { border-top:1px solid var(--fra-track);padding:11px 0 0;margin:16px 0 0;color:var(--fra-muted); }
+  .phases>div+div { margin-top:5px; }
+  .mismatch { margin-bottom:8px;font-weight:600; }
+  .phases b { color:var(--fra-ink);font-weight:550; }
+  .days { --amount:6.25em; }
+  .days.slim { --amount:24px; }
+  .row .day,.amount,.ticks button { font-size:12px;min-height:36px;font-weight:500; }
+  .day,.inset { flex:0 0 var(--fra-day); }
+  .day { text-align:left; }
+  .amount { flex:0 0 var(--amount);display:flex;align-items:center;justify-content:flex-end;gap:2px; }
+  .amount[aria-expanded=true] svg { transform:rotate(180deg); }
+  .row.weekend { background:color-mix(in srgb,var(--fra-ink) 5%,transparent);border-radius:6px; }
+  .scale { margin:0; }
+  .scale .amount { min-height:20px;padding-right:14px;box-sizing:border-box; }
+  .hours { flex:1;display:grid;grid-template-columns:repeat(4,1fr); }
+  .guides { position:absolute;inset:0;pointer-events:none; }
+  .guides i { position:absolute;height:100%;border-left:1px solid var(--fra-paper);opacity:.55; }
+  .track .now { height:100%;top:0; }
+  .reference { position:absolute;inset-block:0;border-left:2px dashed var(--fra-paper);opacity:.85;pointer-events:none; }
+  .track.bar:focus-visible { outline:2px solid var(--fra-ink);outline-offset:2px; }
+  .day:hover,.amount:hover,.ticks button:hover { text-decoration:underline; }
+  .amount:focus-visible,.day:focus-visible { outline-offset:-2px; }
+  .ticks { display:flex;overflow:auto; }
+  .ticks button { min-width:32px;text-align:center; }
+  .periods { padding:12px 0;border-block:1px solid var(--fra-track);font-size:12px; }
+  .periods ul { list-style:none;margin:8px 0;padding:0; }
+  .periods li { display:grid;grid-template-columns: 1.15fr 1.3fr .8fr;align-items:center;gap:6px;padding:6px 0; }
+  .periods li span:last-child { text-align:right; }
+  .periods i { display:inline-block;width:12px;height:10px;border-radius:2px;margin-right:6px; }
+  .periods strong { font-size:13px; }
+  .footer { padding-top:10px;border-top:1px solid var(--fra-track); }
+  .footer b { color:var(--fra-ink); }
+  .sky button:focus-visible,.ticks button:focus-visible { outline-offset:-2px; }
+  @container(max-width:380px) {
+    .row .day,.scale .inset { --fra-day:4.7em; }
+    .days { --amount:5.6em; }
+    .sky .sub { max-width:51%; }
+    .phases { font-size:12px; }
+  }
+  @container(max-width:290px) {
+    .prediction,.phases>div { flex-wrap:wrap; }
+    .amount { flex-basis:4.6em; }
+    .periods li { grid-template-columns:1fr 1fr; }
+    .periods li span:last-child { grid-column:2; text-align:left; }
+  }
+  @media(prefers-reduced-motion:no-preference) {
+    .fly { animation:approach 650ms ease-out; }
+    .updated .track { animation:refresh 400ms ease-out; }
+    @keyframes approach { from { transform:translateX(-35px);opacity:0; } }
+    @keyframes refresh { from { filter:saturate(.3); } }
   }
 `;
 
@@ -302,6 +384,80 @@ function findEntity(hass, preferred, predicate) {
   });
 }
 
+// Calendar boundaries follow the browser's local clock, including 23/25-hour days.
+function midnight(today, offset) {
+  return new Date(
+    today.getFullYear(),
+    today.getMonth(),
+    today.getDate() + offset,
+  ).getTime();
+}
+
+function periodLabel(hass, kind) {
+  return localize(
+    hass,
+    {
+      noise: "noiseActive",
+      quiet: "quiet",
+      mixed: "legendMixed",
+      gap: "noForecast",
+    }[kind],
+  );
+}
+
+function localeText(hass, de, en) {
+  return hass.locale?.language?.startsWith("de") ? de : en;
+}
+
+// Plan view, deliberately schematic. Only the parallel runways indicate 07/25.
+function airfield(west, changed) {
+  const bearing = west ? 180 : 0;
+  return `<svg class="airfield" aria-hidden="true" viewBox="0 0 196 150" fill="none">
+    <g transform="rotate(-20 100 76)">
+      <g stroke="currentColor" opacity=".21">
+        <circle cx="102" cy="74" r="63" stroke-dasharray="1 4"/>
+        <circle cx="102" cy="74" r="48"/>
+        <path d="M102 7v9m0 117v9M4 74h191M60 38v35l20 20h82m-43-25V54l22-22M80 68V42H31M86 89v17H56V67"/>
+      </g>
+      <g stroke="currentColor" stroke-width="5" opacity=".48">
+        <path d="M25 35H99M49 63h130M42 88h130M45 49l-30 83"/>
+      </g>
+      <path d="M25 35H99M49 63h130M42 88h130M45 49l-30 83" stroke="var(--fra-sky)" stroke-dasharray="4 3"/>
+      <g font-size="10" font-weight="600" fill="currentColor"><text x="23" y="79">07</text><text x="173" y="79">25</text></g>
+      <g transform="rotate(${bearing} 104 75)">
+        <path stroke="currentColor" stroke-width="2" d="M139 70l6 5-6 5m9-10 6 5-6 5"/>
+        <g transform="translate(104 75)">
+          <path class="${changed ? "fly" : ""}" fill="currentColor" stroke="var(--fra-sky)" stroke-width="1.4" stroke-linejoin="round" d="M30 0Q28-4 19-4H8L-5-29H-10L-5-4L-19-3L-25-12H-29L-26 0L-29 12H-25L-19 3L-5 4L-10 29H-5L8 4H19Q28 4 30 0Z"/>
+        </g>
+      </g>
+    </g></svg>`;
+}
+
+function phaseText(hass, interval, now) {
+  const date = interval.start;
+  const day =
+    +startOfDay(date) === +startOfDay(new Date(now))
+      ? ""
+      : formatDay(hass, date) + " · ";
+  return day + formatTime(hass, date);
+}
+
+function phaseAfter(timeline, kind, now) {
+  const i = timeline.findIndex(
+    (item) => item.start > now && item.kind === kind,
+  );
+  if (i < 0) return null;
+  let end = timeline[i].end;
+  let j = i + 1;
+  while (timeline[j]?.kind === kind && +timeline[j].start === +end)
+    end = timeline[j++].end;
+  return {
+    ...timeline[i],
+    end,
+    open: !timeline[j] || timeline[j].kind === "gap",
+  };
+}
+
 class FraBetriebsrichtungCard extends HTMLElement {
   static getConfigElement() {
     return document.createElement("fra-betriebsrichtung-card-editor");
@@ -354,13 +510,19 @@ class FraBetriebsrichtungCard extends HTMLElement {
   }
 
   getCardSize() {
-    let size = 1;
-    if (this._config.show_hero) {
-      size += 1;
-    }
-    size +=
-      this._config.layout === "days" ? Math.ceil(this._config.days / 2) : 1;
-    return size;
+    const c = this._config;
+    return Math.ceil(
+      ((c.show_header ? 48 : 0) +
+        (c.show_hero ? 210 : 0) +
+        (c.show_phases ? 64 : 0) +
+        (c.layout === "days" ? c.days * 36 : 68) +
+        100) /
+        50,
+    );
+  }
+
+  getGridOptions() {
+    return { columns: 12, min_columns: 6, rows: "auto" };
   }
 
   _startTimer() {
@@ -477,7 +639,8 @@ class FraBetriebsrichtungCard extends HTMLElement {
     ) {
       const currentStart =
         parseDate(current.attributes.current_since_start) || now;
-      const firstStart = intervals.length ? intervals[0].start : now;
+      const firstStart =
+        intervals.length && intervals[0].start < now ? intervals[0].start : now;
       const start = new Date(
         Math.min(currentStart.getTime(), firstStart.getTime()),
       );
@@ -492,35 +655,35 @@ class FraBetriebsrichtungCard extends HTMLElement {
       }
     }
 
-    const filled = [];
-    intervals.forEach((interval, index) => {
-      const previous = intervals[index - 1];
-      if (previous && interval.start - previous.end > MINUTE_MS) {
-        filled.push({ start: previous.end, end: interval.start, kind: "gap" });
-      }
-      filled.push(interval);
-    });
-    return filled;
-  }
-
-  _nextChange(timeline, now) {
-    const active = timeline.find(
-      (interval) => interval.start <= now && interval.end > now,
-    );
-    const activeKind = active ? active.kind : null;
-    for (const interval of timeline) {
-      if (interval.end <= now || interval.kind === "gap") {
-        continue;
-      }
-      if (activeKind && interval.kind === activeKind) {
-        continue;
-      }
-      if (!activeKind && interval.start <= now) {
-        continue;
-      }
-      return { interval, from: activeKind };
+    // A conflicting overlap is unknown, even when both sources look valid.
+    const boundaries = [
+      ...new Set(intervals.flatMap((t) => [+t.start, +t.end])),
+    ].sort((a, b) => a - b);
+    const normalized = [];
+    for (let i = 1; i < boundaries.length; i++) {
+      const left = boundaries[i - 1],
+        right = boundaries[i];
+      const covering = intervals.filter(
+        (t) => t.start <= left && t.end >= right,
+      );
+      const kinds = new Set(covering.map((t) => t.kind));
+      const source = kinds.size === 1 ? covering[0] : { kind: "gap" };
+      const previous = normalized.at(-1);
+      if (
+        previous &&
+        previous.kind === source.kind &&
+        previous.current === source.current &&
+        previous.direction === source.direction
+      ) {
+        previous.end = new Date(right);
+      } else
+        normalized.push({
+          ...source,
+          start: new Date(left),
+          end: new Date(right),
+        });
     }
-    return null;
+    return normalized;
   }
 
   _slice(timeline, rangeStart, rangeEnd, now) {
@@ -585,11 +748,13 @@ class FraBetriebsrichtungCard extends HTMLElement {
       start: segment.start,
       end: segment.end,
     });
-    return `<button type="button" aria-label="${escapeHtml(description)}" class="${classes.join(" ")}" style="flex: 0 0 ${segment.width.toFixed(
-      3,
-    )}%;" data-start="${segment.start}" data-end="${segment.end}" data-kind="${
-      interval.kind
-    }" data-direction="${escapeHtml(interval.direction || "")}">${escapeHtml(label)}</button>`;
+    // Compact segments can be just a few pixels wide. Use one focusable
+    // timeline there, with full-size disclosure controls for each date.
+    const element = showLabel ? "span" : "button";
+    const attrs = showLabel
+      ? 'aria-hidden="true"'
+      : `type="button" aria-label="${escapeHtml(description)}"`;
+    return `<${element} ${attrs} class="${classes.join(" ")}" style="flex: 0 0 ${segment.width.toFixed(3)}%;" data-start="${segment.start}" data-end="${segment.end}" data-kind="${interval.kind}" data-direction="${escapeHtml(interval.direction || "")}">${escapeHtml(label)}</${element}>`;
   }
 
   _nowMarker(rangeStart, rangeEnd, now) {
@@ -600,130 +765,239 @@ class FraBetriebsrichtungCard extends HTMLElement {
     return `<div class="now" style="left: ${position.toFixed(3)}%;"></div>`;
   }
 
+  _dayDetails(segments, dayStart, dayEnd) {
+    const hass = this._hass;
+    const blocks = [];
+    for (const segment of segments) {
+      const previous = blocks.at(-1);
+      if (
+        previous &&
+        previous.interval.kind === segment.interval.kind &&
+        previous.interval.direction === segment.interval.direction &&
+        previous.end === segment.start
+      ) {
+        previous.end = segment.end;
+      } else blocks.push({ ...segment });
+    }
+    const duration = (kind) =>
+      blocks.reduce(
+        (sum, b) => sum + (b.interval.kind === kind ? b.end - b.start : 0),
+        0,
+      ) / MINUTE_MS;
+    const noise = duration("noise");
+    const unknown = duration("mixed") + duration("gap");
+    const total =
+      unknown && !noise
+        ? localeText(hass, "offen", "unknown")
+        : (unknown ? "≥ " : "") + formatDuration(noise);
+    const date = new Date(dayStart).toLocaleDateString(hass.locale?.language, {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+    });
+    const clock = (time) =>
+      time === dayEnd && hass.locale?.time_format !== "12"
+        ? "24:00"
+        : formatTime(hass, new Date(time));
+    const list = blocks
+      .map(
+        ({ start, end, interval }) => `<li>
+      <span>${clock(start)}–${clock(end)}</span>
+      <span><i class="${interval.kind}"></i>${periodLabel(hass, interval.kind)}</span>
+      <span>${formatDuration((end - start) / MINUTE_MS)}</span></li>`,
+      )
+      .join("");
+    const summary = `${localize(hass, "noiseActive")} · ${total}`;
+    const detail = `<section class="periods" id="day-${dayStart}" aria-label="${date}" ${this._openDay === dayStart ? "" : "hidden"}>
+      <strong>${date}</strong><ul>${list}</ul>
+      <strong>${summary}</strong>
+      ${unknown ? `<div>${localeText(hass, "Offen durch Wechsel oder Datenlücken", "Uncertain due to changes or gaps")} · ${formatDuration(unknown)}</div>` : ""}
+      ${dayEnd - dayStart !== DAY_MS ? `<div>${localeText(hass, "Zeitumstellung", "Clock change")} · ${(dayEnd - dayStart) / 3600000} h</div>` : ""}
+      </section>`;
+    return { total, detail, date, summary };
+  }
+
   _daysHtml(timeline, now) {
     const hass = this._hass;
     const today = startOfDay(new Date(now));
-    const lastEnd = timeline.length
-      ? timeline[timeline.length - 1].end.getTime()
-      : now;
-    const maxDays = Math.ceil((lastEnd - today.getTime()) / DAY_MS);
-    const dayCount = Math.max(1, Math.min(this._config.days, maxDays));
-
-    const scale = [0, 6, 12, 18]
-      .map(
-        (hour) =>
-          `<span style="flex: 1 1 0;">${String(hour).padStart(2, "0")}</span>`,
-      )
-      .join("");
-
+    const lastEnd = timeline.at(-1)?.end ?? now;
     const rows = [];
-    for (let index = 0; index < dayCount; index += 1) {
-      const dayStart = today.getTime() + index * DAY_MS;
-      const dayEnd = dayStart + DAY_MS;
-      const segments = this._slice(timeline, dayStart, dayEnd, now);
-      const isToday = index === 0;
-      rows.push(`
-        <div class="row${isToday ? " today" : ""}">
-          <span class="day">${formatDay(hass, new Date(dayStart))}</span>
-          <div class="track">
-            ${segments.map((segment) => this._segmentHtml(segment, false)).join("")}
-            ${isToday ? this._nowMarker(dayStart, dayEnd, now) : ""}
-          </div>
-        </div>
-      `);
+    const todayClock = new Date(now);
+    for (let i = 0; i < this._config.days; i++) {
+      const start = midnight(today, i),
+        end = midnight(today, i + 1);
+      if (i && start >= lastEnd) break;
+      const date = new Date(start);
+      const label =
+        i === 0
+          ? localeText(hass, "Heute", "Today")
+          : i === 1
+            ? localeText(hass, "Morgen", "Tomorrow")
+            : date.toLocaleDateString(hass.locale?.language, {
+                weekday: "short",
+                day: "numeric",
+              });
+      const weekend = [0, 6].includes(date.getDay());
+      const segments = this._slice(timeline, start, end, now);
+      const {
+        total,
+        detail,
+        summary,
+        date: full,
+      } = this._dayDetails(segments, start, end);
+      const expanded = this._openDay === start;
+      const toggle = `data-day="${start}" aria-expanded="${expanded}" aria-controls="day-${start}" aria-label="${label} · ${full} · ${summary}"`;
+      const reference = new Date(start);
+      reference.setHours(todayClock.getHours(), todayClock.getMinutes());
+      const marker =
+        i === 0
+          ? this._nowMarker(start, end, now)
+          : this._config.show_now
+            ? `<span class="reference" aria-hidden="true" style="left:${(100 * (reference - start)) / (end - start)}%"></span>`
+            : "";
+      const grid = [6, 12, 18]
+        .map((hour) => {
+          const tick = new Date(start);
+          tick.setHours(hour);
+          return `<i style="left:${(100 * (tick - start)) / (end - start)}%"></i>`;
+        })
+        .join("");
+      rows.push(`<div class="row${i === 0 ? " today" : ""}${weekend ? " weekend" : ""}">
+        <button class="day" ${toggle}>${label}</button>
+        <div class="track">${segments.map((seg) => this._segmentHtml(seg, false)).join("")}<span class="guides">${grid}</span>${marker}</div>
+        <button class="amount" ${toggle}>${this._config.show_totals ? total : ""}<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 5l3 3 3-3" stroke="currentColor" fill="none" stroke-width="1.5"/></svg></button>
+        </div>${detail}`);
     }
-
-    return `
-      <div class="scale">
-        <span class="inset"></span>
-        ${scale}
-      </div>
-      <div class="rows">${rows.join("")}</div>
-    `;
+    return `<div class="days ${this._config.show_totals ? "" : "slim"}"><div class="scale"><span class="inset"></span>
+      <span class="hours">${["00", "06", "12", "18"].map((h) => `<span>${h}</span>`).join("")}</span>
+      <span class="amount">${this._config.show_totals ? localize(hass, "legendNoise") : ""}</span></div>${rows.join("")}</div>`;
   }
 
   _compactHtml(timeline, now) {
-    const hass = this._hass;
     const today = startOfDay(new Date(now));
-    const rangeStart = today.getTime();
-    const lastEnd = timeline.length
-      ? timeline[timeline.length - 1].end.getTime()
-      : rangeStart + DAY_MS;
-    const rangeEnd = Math.min(lastEnd, rangeStart + this._config.days * DAY_MS);
-    const segments = this._slice(timeline, rangeStart, rangeEnd, now);
-    const dayCount = Math.max(1, Math.ceil((rangeEnd - rangeStart) / DAY_MS));
-    const ticks = [];
-    for (let index = 0; index < dayCount; index += 1) {
-      const dayStart = rangeStart + index * DAY_MS;
-      const width =
-        (Math.min(dayStart + DAY_MS, rangeEnd) - dayStart) /
-        (rangeEnd - rangeStart);
-      if (width < 0.08) break;
-      ticks.push(
-        `<span style="flex: 0 0 ${(width * 100).toFixed(3)}%;">${dayCount > 5 ? new Date(dayStart).getDate() : formatDay(hass, new Date(dayStart))}</span>`,
+    const start = +today;
+    const end = Math.min(
+      +timeline.at(-1).end,
+      midnight(today, this._config.days),
+    );
+    const segments = this._slice(timeline, start, end, now);
+    const ticks = [],
+      details = [];
+    for (let i = 0; i < this._config.days; i++) {
+      const from = midnight(today, i),
+        to = midnight(today, i + 1);
+      if (from >= end) break;
+      const { detail, summary, date } = this._dayDetails(
+        this._slice(timeline, from, to, now),
+        from,
+        to,
       );
+      const width = (100 * (Math.min(end, to) - from)) / (end - start);
+      ticks.push(
+        `<button data-day="${from}" aria-label="${date} · ${summary}" aria-controls="day-${from}" aria-expanded="${this._openDay === from}" style="flex:1 0 ${width}%">${new Date(from).getDate() === 1 || i === 0 ? new Date(from).toLocaleDateString(this._hass.locale?.language, { day: "numeric", month: "short" }) : new Date(from).getDate()}</button>`,
+      );
+      details.push(detail);
     }
-    return `
-      <div class="rows">
-        <div class="track bar">
-          ${segments.map((segment) => this._segmentHtml(segment, true)).join("")}
-          ${this._nowMarker(rangeStart, rangeEnd, now)}
-        </div>
-      </div>
-      <div class="scale" style="margin: 4px 0 0;">${ticks.join("")}</div>
-    `;
+    return `<div class="track bar" role="group" tabindex="0" aria-label="${localeText(this._hass, "Prognose mit Pfeiltasten erkunden", "Explore forecast with arrow keys")}">${segments.map((seg) => this._segmentHtml(seg, true)).join("")}${this._nowMarker(start, end, now)}</div><div class="ticks">${ticks.join("")}</div>${details.join("")}`;
   }
 
   _heroHtml(entities, timeline, noiseDirection, now) {
     const hass = this._hass;
-    const current = entities.current && hass.states[entities.current];
-    if (!current) {
-      return "";
-    }
+    const current = hass.states[entities.current];
+    if (!current) return "";
     const kind = classifyDirection(current.state, noiseDirection);
-    const label =
-      kind === "gap"
-        ? localize(hass, "unknown")
-        : current.attributes.label || current.state;
-    const minutes = current.attributes.current_duration_minutes;
-    const status = localize(
-      hass,
-      kind === "noise" ? "noiseActive" : kind === "mixed" ? "change" : "quiet",
-    );
+    const valid = ["quiet", "noise"].includes(kind);
+    const west = current.state === "BR 25";
+    const direction = valid ? current.state : localize(hass, "unknown");
+    const start = parseDate(current.attributes.current_since_start);
+    const minutes =
+      start && start <= now
+        ? (now - start) / MINUTE_MS
+        : current.attributes.current_duration_minutes;
     const duration = Number.isFinite(minutes)
-      ? ` ${localize(hass, "since")} ${formatDuration(minutes)}`
+      ? ` · ${localize(hass, "since")} ${formatDuration(minutes)}`
       : "";
-    const sub = kind === "gap" ? "" : status + duration;
-
-    const change = this._nextChange(timeline, now);
-    let next = `<span class="label">${localize(hass, timeline.some((item) => item.end > now && item.kind !== "gap") ? "noChange" : "noForecast")}</span>`;
-    if (change) {
-      const target = change.interval;
-      const heading =
-        target.kind === "mixed"
-          ? localize(hass, "mixedFrom")
-          : target.kind === "noise"
-            ? localize(hass, "noiseFrom")
-            : localize(hass, "quietFrom");
-      const relative = formatDuration(
-        (target.start.getTime() - now) / MINUTE_MS,
+    const status = valid ? periodLabel(hass, kind) : "";
+    const mode = west
+      ? localeText(hass, "Westbetrieb", "Westbound")
+      : localeText(hass, "Ostbetrieb", "Eastbound");
+    const changed = valid && this._previous && this._previous !== direction;
+    this._previous = valid ? direction : null;
+    const conflict = timeline.some(
+      (t) =>
+        t.start <= now &&
+        now < t.end &&
+        ["noise", "quiet"].includes(t.kind) &&
+        t.kind !== kind,
+    );
+    const change = timeline.find(
+      (t) => t.start > now && t.kind !== "gap" && t.kind !== kind,
+    );
+    const hasForecast = timeline.some(
+      (t) => !t.current && t.end > now && t.kind !== "gap",
+    );
+    const uninterrupted =
+      change &&
+      timeline.some((t) => t.start <= now && now < t.end && t.kind === kind) &&
+      !timeline.some(
+        (t) => t.end > now && t.start < change.start && t.kind !== kind,
       );
-      next = `
-        <span class="value">${formatTime(hass, target.start)}</span>
-        <span class="label">${heading}</span>
-        <span class="rel">${formatDay(hass, target.start)} · in ${relative}</span>
-      `;
-    }
-
-    return `
-      <button type="button" class="hero">
-        <span>
-          <span class="state"><span class="dot ${kind}"></span>${escapeHtml(label)}</span>
-          ${sub ? `<span class="sub">${sub}</span>` : ""}
-        </span>
-        <span class="next">${next}</span>
+    const progress =
+      start && start < now && uninterrupted
+        ? (100 * (now - start)) / (change.start - start)
+        : null;
+    const headline =
+      conflict && !change
+        ? localeText(hass, "Wechselzeit offen", "Change time unknown")
+        : change
+          ? localize(
+              hass,
+              { noise: "noiseFrom", quiet: "quietFrom", mixed: "mixedFrom" }[
+                change.kind
+              ],
+            )
+          : localize(hass, hasForecast ? "noChange" : "noForecast");
+    const relative = change
+      ? formatDuration((change.start - now) / MINUTE_MS)
+      : "";
+    const nextNoise = phaseAfter(timeline, "noise", now);
+    const nextQuiet = phaseAfter(timeline, "quiet", now);
+    const phaseLine = (phase, label) =>
+      phase
+        ? `<div><span>${label}</span><b>${phaseText(hass, phase, now)} · ${phase.open ? "≥ " : ""}${formatDuration((phase.end - phase.start) / MINUTE_MS)}</b></div>`
+        : "";
+    return `<button type="button" class="hero" title="${escapeHtml(current.attributes.label || direction)}">
+      <span class="state">${direction}</span>
+      ${valid ? `<span class="mode">${mode}</span><span class="sub">${status}${duration}</span>` : ""}
+      ${valid && this._config.show_runway ? airfield(west, changed) : ""}
       </button>
-    `;
+      ${
+        valid
+          ? `<div class="outlook">
+      ${conflict ? `<div class="mismatch">${localeText(hass, "Aktueller Betrieb weicht von der Prognose ab.", "Current direction differs from forecast.")}</div>` : ""}
+      <div class="prediction"><span>${headline}</span>${change ? `<b>${phaseText(hass, change, now)}</b>` : ""}</div>
+      ${change ? `<div class="remaining">${uninterrupted && kind === "quiet" && change.kind === "noise" ? localeText(hass, "Noch ruhig für", "Quiet for another") : "In"} ${relative}</div>` : ""}
+      ${progress !== null && this._config.show_progress ? `<div class="progress" aria-hidden="true"><i class="${kind}" style="width:${progress}%"></i></div>` : ""}
+      </div>`
+          : ""
+      }
+      ${
+        this._config.show_phases && (nextNoise || nextQuiet)
+          ? `<div class="phases">
+      ${[nextNoise, nextQuiet]
+        .filter(Boolean)
+        .sort((a, b) => a.start - b.start)
+        .map((phase) =>
+          phaseLine(
+            phase,
+            phase.kind === "noise"
+              ? localeText(hass, "Nächster Fluglärm", "Next noise period")
+              : localeText(hass, "Nächste Ruhephase", "Next quiet period"),
+          ),
+        )
+        .join("")}</div>`
+          : ""
+      }`;
   }
 
   _headerHtml(entities, noiseDirection) {
@@ -775,11 +1049,21 @@ class FraBetriebsrichtungCard extends HTMLElement {
     const updated = parseDate(forecast.last_updated);
     const stale = updated && Date.now() - updated.getTime() > 6 * 3600000;
     const parts = [];
+    if (["unavailable", "unknown"].includes(forecast.state)) return "";
+    if (String(source).includes("betriebsrichtungsprognose.de"))
+      parts.push(
+        localeText(hass, "Ersatzquelle · Windmodell", "Fallback · wind model"),
+      );
+    if (updated)
+      parts.push(
+        localeText(hass, "HA-Stand vor ", "HA state age ") +
+          formatDuration((Date.now() - updated) / MINUTE_MS),
+      );
     if (source) {
       parts.push(`${localize(hass, "source")}: ${source}`);
     }
     if (lastUpdate) {
-      parts.push(lastUpdate);
+      parts.push(String(lastUpdate).replace(/ (\d\d:\d\d)$/, "\u00a0$1"));
     }
     if (!parts.length) {
       return "";
@@ -816,29 +1100,38 @@ class FraBetriebsrichtungCard extends HTMLElement {
         : this._compactHtml(timeline, now)
       : `<div class="empty">${localize(hass, "unavailable")}</div>`;
 
+    const signature = JSON.stringify(
+      hass.states[resolved.forecast]?.attributes.slots,
+    );
+    const update = this._signature && this._signature !== signature;
+    this._signature = signature;
     const focused = this.shadowRoot.activeElement;
     const focusIndex = focused
-      ? [...this.shadowRoot.querySelectorAll("button")].indexOf(focused)
+      ? [...this.shadowRoot.querySelectorAll("button, .track.bar")].indexOf(
+          focused,
+        )
       : -1;
     this.shadowRoot.innerHTML = `
       <style>${STYLES}</style>
-      <ha-card>
+      <ha-card class="${update ? "updated" : ""}">
+        <div class="${this._config.show_hero && resolved.current ? "sky" : ""}">
         ${this._config.show_header ? this._headerHtml(resolved, noiseDirection) : ""}
         ${
           this._config.show_hero
             ? this._heroHtml(resolved, timeline, noiseDirection, now)
             : ""
         }
+        </div>
         ${body}
         ${this._config.show_legend && hasForecast ? this._legendHtml() : ""}
         ${this._config.show_footer ? this._footerHtml(resolved) : ""}
-        <div class="tooltip"></div>
+        <div class="tooltip" role="status"></div>
       </ha-card>
     `;
     this._attachHandlers(resolved);
     if (focusIndex >= 0)
       this.shadowRoot
-        .querySelectorAll("button")
+        .querySelectorAll("button, .track.bar")
         [focusIndex]?.focus({ preventScroll: true });
   }
 
@@ -846,6 +1139,25 @@ class FraBetriebsrichtungCard extends HTMLElement {
     const root = this.shadowRoot;
     const tooltip = root.querySelector(".tooltip");
 
+    root.querySelectorAll("[data-day]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const day = Number(button.dataset.day);
+        this._openDay = this._openDay === day ? null : day;
+        root
+          .querySelectorAll("[data-day]")
+          .forEach((control) =>
+            control.setAttribute(
+              "aria-expanded",
+              String(Number(control.dataset.day) === this._openDay),
+            ),
+          );
+        root
+          .querySelectorAll(".periods")
+          .forEach(
+            (panel) => (panel.hidden = panel.id !== "day-" + this._openDay),
+          );
+      });
+    });
     const hero = root.querySelector(".hero");
     if (hero) {
       hero.addEventListener("click", () => this._moreInfo(entities.current));
@@ -892,14 +1204,36 @@ class FraBetriebsrichtungCard extends HTMLElement {
       if (!event.relatedTarget?.closest?.(".seg")) hideTooltip();
     });
     root.querySelectorAll(".track").forEach((track) => {
-      track.addEventListener("focusin", showTooltip);
-      track.addEventListener("focusout", hideTooltip);
+      const compact = track.classList.contains("bar");
+      const choose = (target) => {
+        if (!target) return;
+        track.querySelector(".selected")?.classList.remove("selected");
+        target.classList.add("selected");
+        showTooltip({ target });
+      };
+      track.addEventListener("focusin", (event) => {
+        if (compact)
+          choose(
+            track.querySelector(".seg:not(.past)") ||
+              track.querySelector(".seg"),
+          );
+        else showTooltip(event);
+      });
+      track.addEventListener("focusout", () => {
+        track.querySelector(".selected")?.classList.remove("selected");
+        hideTooltip();
+      });
       track.addEventListener("keydown", (event) => {
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
         event.preventDefault();
         const buttons = [...track.querySelectorAll(".seg")];
         const delta = event.key === "ArrowLeft" ? -1 : 1;
-        buttons[buttons.indexOf(event.target) + delta]?.focus();
+        if (compact) {
+          const items = buttons;
+          choose(
+            items[items.indexOf(track.querySelector(".selected")) + delta],
+          );
+        } else buttons[buttons.indexOf(event.target) + delta]?.focus();
       });
       track.addEventListener("pointerover", showTooltip);
       track.addEventListener("pointerleave", (event) => {
@@ -964,14 +1298,35 @@ class FraBetriebsrichtungCardEditor extends HTMLElement {
   _schema() {
     return [
       { name: "title", selector: { text: {} } },
+      { name: "icon", selector: { icon: {} } },
+      ...["direction_entity", "forecast_entity", "noise_entity"].map(
+        (name) => ({
+          name,
+          selector: {
+            entity: {
+              domain: name === "noise_entity" ? "binary_sensor" : "sensor",
+            },
+          },
+        }),
+      ),
       {
         name: "layout",
         selector: {
           select: {
             mode: "dropdown",
             options: [
-              { value: "days", label: "Days (one row per day)" },
-              { value: "compact", label: "Compact (single bar)" },
+              {
+                value: "days",
+                label: localeText(this._hass, "Tage", "Days (one row per day)"),
+              },
+              {
+                value: "compact",
+                label: localeText(
+                  this._hass,
+                  "Kompakt",
+                  "Compact (single bar)",
+                ),
+              },
             ],
           },
         },
@@ -986,7 +1341,14 @@ class FraBetriebsrichtungCardEditor extends HTMLElement {
           select: {
             mode: "dropdown",
             options: [
-              { value: "auto", label: "Auto (from integration)" },
+              {
+                value: "auto",
+                label: localeText(
+                  this._hass,
+                  "Automatisch",
+                  "Auto (from integration)",
+                ),
+              },
               { value: "BR 07", label: "BR 07" },
               { value: "BR 25", label: "BR 25" },
             ],
@@ -997,6 +1359,9 @@ class FraBetriebsrichtungCardEditor extends HTMLElement {
         name: "",
         type: "grid",
         schema: [
+          ...["show_runway", "show_progress", "show_phases", "show_totals"].map(
+            (name) => ({ name, selector: { boolean: {} } }),
+          ),
           { name: "show_header", selector: { boolean: {} } },
           { name: "show_hero", selector: { boolean: {} } },
           { name: "show_legend", selector: { boolean: {} } },
@@ -1015,9 +1380,32 @@ class FraBetriebsrichtungCardEditor extends HTMLElement {
     if (!this._form) {
       this._form = document.createElement("ha-form");
       this._form.computeLabel = (schema) =>
-        schema.name
-          .replace(/_/g, " ")
-          .replace(/^./, (char) => char.toUpperCase());
+        localeText(
+          this._hass,
+          {
+            title: "Titel",
+            icon: "Symbol",
+            direction_entity: "Betriebsrichtung",
+            forecast_entity: "Prognose",
+            noise_entity: "Fluglärm",
+            layout: "Ansicht",
+            days: "Tage",
+            noise_direction: "Lärmrichtung",
+            show_header: "Titelzeile",
+            show_hero: "Aktueller Betrieb",
+            show_runway: "Landebahnen",
+            show_progress: "Fortschritt",
+            show_phases: "Nächste Phasen",
+            show_totals: "Tagesbilanz",
+            show_legend: "Legende",
+            show_now: "Zeitmarke",
+            show_footer: "Datenquelle",
+            include_current: "Aktuelle Phase einbeziehen",
+          }[schema.name] || "",
+          schema.name
+            .replace(/_/g, " ")
+            .replace(/^./, (char) => char.toUpperCase()),
+        );
       this._form.addEventListener("value-changed", (event) => {
         event.stopPropagation();
         this.dispatchEvent(

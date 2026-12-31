@@ -13,3 +13,14 @@ Use Home Assistant's card surface, typography, primary text and divider tokens i
 | --fra-step | 4px | Spacing unit |
 
 Keep the heading, current direction and next change above the chart. Set primary values at 24px, supporting copy at 13px and tick labels at 12px. Keep time figures tabular. Make all details keyboard accessible with an inset focus ring on segments. Use a single column for the summary on narrow cards.
+
+## 0.7.0 weather and aviation direction
+
+Use a sky wash mixed from `--fra-sky-color` (#55b7dc) at 24% over the
+theme surface. Place the 34–48px direction and the schematic runway plan
+side by side. The aircraft points along the 07/25 axis. Animate an actual
+change of direction only when the viewer accepts motion.
+
+Use the same interval encodings in daily totals, time bars, the legend and
+day disclosures. Use 36px day controls and keep the compact date strip
+scrollable. The default Sections width is 12 columns with automatic height.
