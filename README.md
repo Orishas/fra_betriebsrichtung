@@ -5,48 +5,24 @@
 [![HACS validation](https://github.com/Orishas/fra_betriebsrichtung/actions/workflows/hacs.yml/badge.svg)](https://github.com/Orishas/fra_betriebsrichtung/actions/workflows/hacs.yml)
 [![Hassfest](https://github.com/Orishas/fra_betriebsrichtung/actions/workflows/hassfest.yml/badge.svg)](https://github.com/Orishas/fra_betriebsrichtung/actions/workflows/hassfest.yml)
 
-Home Assistant custom integration for the current and forecast operating
-direction at Frankfurt Airport (FRA), with a noise indicator for your location.
+[Deutsche Anleitung](docs/Deutsch.md) · [Installation](#installation) · [Dashboard](#dashboard-card) · [Entities](#entities) · [Events](#events) · [Automations](#automation-examples) · [Troubleshooting](#troubleshooting)
 
-## Entities
+Find out which way aircraft are operating at Frankfurt Airport (FRA), when
+the direction may change and when to expect aircraft noise at your location.
+Choose the direction that usually affects you. The integration uses that
+choice to estimate noise exposure. It does not measure sound levels.
 
-| Entity | Default UI name | State | Purpose |
-| --- | --- | --- | --- |
-| `sensor.fra_betriebsrichtung_current_direction` | Operating direction | `BR 07` / `BR 25` | Current operating direction |
-| `sensor.fra_betriebsrichtung_forecast` | Forecast | `BR 07` / `BR 25` | Direction of the next forecast slot, with all upcoming slots as attributes |
-| `sensor.fra_betriebsrichtung_next_aircraft_noise` | Next aircraft noise | timestamp | Start of the next forecast slot matching your noise direction |
-| `binary_sensor.fra_betriebsrichtung_aircraft_noise` | Aircraft noise | `on` / `off` | Current direction matches your configured noise direction |
-| `binary_sensor.fra_betriebsrichtung_aircraft_noise_warning` | Aircraft noise warning | `on` / `off` | Aircraft noise is forecast within your warning window |
+**Requirements** — Home Assistant Core 2026.4.0 or later and internet access.
+The integration supports one configuration entry. No account or API key is required.
 
-Existing installations that already registered `fra_fra_betriebsrichtung_*`
-entity IDs keep those registry IDs until they are manually renamed in Home
-Assistant or the integration is removed and added again.
-
-### Entity attributes
-
-| Entity | Attributes |
+| Westbound · light theme | Eastbound · dark theme |
 | --- | --- |
-| `sensor.fra_betriebsrichtung_current_direction` | `label`, `current_since_start`, `current_duration_minutes`, `source`, `last_update` |
-| `sensor.fra_betriebsrichtung_forecast` | `next_slot`, `slots`, `source`, `last_update` |
-| `sensor.fra_betriebsrichtung_next_aircraft_noise` | `noise_direction`, `direction`, `from`, `to`, `date`, `end`, `source`, `last_update` |
-| `binary_sensor.fra_betriebsrichtung_aircraft_noise` | `noise_direction`, `current_direction`, `source`, `last_update` |
-| `binary_sensor.fra_betriebsrichtung_aircraft_noise_warning` | `warning_minutes`, `starts_in_minutes`, `noise_direction`, `next_slot`, `source`, `last_update` |
+| ![BR 25 with the next noise period and daily totals](docs/images/days.png) | ![BR 07 with the next quiet period and daily totals](docs/images/east.png) |
 
-The `slots` attribute on the forecast sensor contains all upcoming forecast
-periods:
-
-```json
-[
-  {
-    "from": "06:00",
-    "to": "14:00",
-    "direction": "BR 25",
-    "date": "2026-04-22",
-    "start": "2026-04-22T06:00:00+02:00",
-    "end": "2026-04-22T14:00:00+02:00"
-  }
-]
-```
+German interface with sample data. To try the card offline, download the
+[release source archive](https://github.com/Orishas/fra_betriebsrichtung/releases/latest),
+extract it and open [tests/preview.html](tests/preview.html) in a browser.
+Keep the extracted directory structure intact.
 
 ## Installation
 
@@ -54,7 +30,7 @@ periods:
 
 1. Open HACS and search for `FRA Betriebsrichtung`.
 2. Download it and restart Home Assistant.
-3. Add the integration from **Settings > Devices & services**.
+3. Follow [Configuration](#configuration) below.
 
 If it does not show up, add
 `https://github.com/Orishas/fra_betriebsrichtung` as a custom repository with
@@ -62,9 +38,10 @@ category `Integration`.
 
 ### Manual
 
-Copy `custom_components/fra_betriebsrichtung` into your Home Assistant
-configuration directory, restart Home Assistant, and add the integration from
-the UI.
+Extract a release and copy the entire `custom_components/fra_betriebsrichtung`
+folder, including `www`, under your Home Assistant configuration directory.
+Check that `config/custom_components/fra_betriebsrichtung/manifest.json` exists,
+then restart Home Assistant.
 
 ## Configuration
 
@@ -73,156 +50,21 @@ the UI.
 2. Choose the operating direction that usually causes aircraft noise at your
    location (`BR 07` for easterly operations or `BR 25` for westerly
    operations).
-3. Choose the warning time in minutes for forecast aircraft noise.
+3. Set the warning window from 0 to 360 minutes in 5-minute steps.
+   The defaults are `BR 07` and 60 minutes. Choose a positive window for
+   advance notice. Zero provides no lead time.
 
 You can change both options later from the integration options. Only one
 config entry is supported.
 
-## Events
+For example, with `BR 07` and 60 minutes selected, a slot starting at 14:00
+can trigger a warning at 13:00 while the current direction is `BR 25`.
+The noise start event waits for a confirmed change to `BR 07`. The two
+notifications can therefore occur at different times.
 
-The integration fires `fra_betriebsrichtung_direction_changed` when the
-current operating direction changes. Event data:
-
-- `old_direction`
-- `new_direction`
-- `noise_direction`
-- `noise_active`
-- `source`
-- `last_update`
-- `next_slot`
-
-The first successful update after setup or reload establishes a baseline.
-No events are replayed. A forecast without a current reading leaves the
-current direction unavailable. The integration remembers the last confirmed
-direction in memory and compares it with the next confirmed reading, even
-after a fallback-only period or failed polls. It cannot reconstruct unobserved
-intermediate changes or their exact times.
-
-### Additional events in v0.7.1
-
-| Event | When it fires | Event data |
-| --- | --- | --- |
-| `fra_betriebsrichtung_noise_started` | Confirmed direction changes to your configured noise direction | Same seven fields as `direction_changed`, with `noise_active` true |
-| `fra_betriebsrichtung_noise_ended` | Confirmed direction changes away from your noise direction | Same fields, with `noise_active` false |
-| `fra_betriebsrichtung_noise_warning` | The next matching slot enters the warning window while the current direction is known and quiet | `current_direction`, `noise_direction`, `warning_minutes`, `starts_in_minutes`, `next_slot`, `source`, `last_update` |
-| `fra_betriebsrichtung_forecast_changed` | Forecast slots change, appear or disappear, or the direction in a summary-only forecast changes | `old_slots`, `new_slots`, `old_summary_direction`, `new_summary_direction`, `source`, `last_update` |
-| `fra_betriebsrichtung_source_changed` | The source or combination of sources supplying usable data changes | `old_source`, `new_source`, `fallback_used`, `last_update` |
-
-Noise refers to your integration setting, independent of dashboard overrides.
-Start and end events describe operating direction, not measured sound levels.
-Expect one direction event and one corresponding noise event per observed
-switch. Use just one of these triggers for a single notification.
-
-Warnings use the same rule as the warning binary sensor, checked on refresh
-and once a minute. A start already inside the window at setup is silent.
-Repeated updates for that start stay silent, even if a slot disappears and
-returns. A rescheduled start can produce another warning. A forecast that
-includes both directions can trigger a warning, but cannot confirm a switch.
-
-Forecast comparisons ignore changes to publication time alone. Summary
-directions are null when structured slots are available. Slot lists use the
-same format as the forecast sensor. A failed poll alone sends no events.
-
-Example automation trigger for advance warnings
-
-```yaml
-triggers:
-  - trigger: event
-    event_type: fra_betriebsrichtung_noise_warning
-actions:
-  - action: persistent_notification.create
-    data:
-      title: "FRA"
-      message: >-
-        Aircraft noise expected in {{ trigger.event.data.starts_in_minutes }}
-        minutes ({{ trigger.event.data.noise_direction }}).
-```
-
-## Service action
-
-### `fra_betriebsrichtung.refresh`
-
-Refreshes the integration immediately. When called with `response_variable`,
-it returns a compact summary for automations:
-
-- `current_direction`
-- `forecast_direction`
-- `noise_active`
-- `next_noise_slot`
-- `source`
-- `last_update`
-
-If no config entry is loaded or the refresh fails, the action raises a Home
-Assistant error so automations do not continue with stale data.
-
-## Automation examples
-
-### Notify when aircraft noise starts
-
-```yaml
-automation:
-  - alias: "FRA aircraft noise active"
-    trigger:
-      - platform: state
-        entity_id: binary_sensor.fra_betriebsrichtung_aircraft_noise
-        to: "on"
-    action:
-      - service: notify.mobile_app_phone
-        data:
-          message: "FRA operating direction now matches your local noise direction."
-```
-
-### Notify before forecast aircraft noise starts
-
-```yaml
-automation:
-  - alias: "FRA aircraft noise warning"
-    trigger:
-      - platform: state
-        entity_id: binary_sensor.fra_betriebsrichtung_aircraft_noise_warning
-        to: "on"
-    action:
-      - service: notify.mobile_app_phone
-        data:
-          message: >-
-            FRA aircraft noise is forecast in
-            {{ state_attr('binary_sensor.fra_betriebsrichtung_aircraft_noise_warning', 'starts_in_minutes') }}
-            minutes.
-```
-
-### React to direction changes
-
-```yaml
-automation:
-  - alias: "FRA direction changed"
-    trigger:
-      - platform: event
-        event_type: fra_betriebsrichtung_direction_changed
-    action:
-      - service: notify.mobile_app_phone
-        data:
-          message: >-
-            FRA changed from {{ trigger.event.data.old_direction }} to
-            {{ trigger.event.data.new_direction }}.
-```
-
-### Refresh before a critical automation
-
-```yaml
-automation:
-  - alias: "FRA refresh before checking noise"
-    trigger:
-      - platform: time
-        at: "06:00:00"
-    action:
-      - service: fra_betriebsrichtung.refresh
-        response_variable: fra
-      - condition: template
-        value_template: "{{ fra.noise_active }}"
-      - service: notify.mobile_app_phone
-        data:
-          message: "FRA operating direction currently causes local aircraft noise."
-```
+After an update, restart Home Assistant and reload the dashboard. Existing
+card configurations continue to work. Review [the event list](#events)
+before adding new triggers to existing automations.
 
 ## Dashboard card
 
@@ -231,7 +73,7 @@ so there is no Lovelace resource to add by hand — after installing or updating
 the integration, `FRA Betriebsrichtung` appears in the card picker. Force-reload
 the browser once (Ctrl/Cmd + Shift + R) if it does not show up right away.
 
-The card needs no configuration at all:
+For a manual dashboard card, paste this YAML:
 
 ```yaml
 type: custom:fra-betriebsrichtung-card
@@ -264,9 +106,13 @@ Phase durations are lower bounds if the forecast ends mid-phase. The footer
 distinguishes the age of the HA state from the source timestamp and marks
 wind-model fallback data.
 
+| Day details | Compact timeline |
+| --- | --- |
+| ![Day expanded to show start and end times](docs/images/details.png) | ![Compact timeline with date buttons](docs/images/compact.png) |
+
 ### Layouts
 
-`days` (default) draws one row per day on a 24-hour scale, which makes "quiet on
+`days` (default) draws one row per day on a local calendar scale, which makes "quiet on
 Sunday morning" readable at a glance:
 
 ```yaml
@@ -302,12 +148,15 @@ show_hero: false
 | `show_now` | boolean | `true` | Current-time marker |
 | `show_footer` | boolean | `true` | Source and update time |
 | `include_current` | boolean | `true` | Extend the timeline back to when the current direction started |
-| `noise_direction` | `auto` \| `BR 07` \| `BR 25` | `auto` | Override the integration's noise direction |
+| `noise_direction` | `auto` \| `BR 07` \| `BR 25` | `auto` | Override the direction for this card only |
 | `forecast_entity` | entity id | auto | Forecast sensor |
 | `direction_entity` | entity id | auto | Current direction sensor |
 | `noise_entity` | entity id | auto | Aircraft noise binary sensor |
 
-All options are editable in the visual card editor.
+The visual editor exposes these options. `show_runway`, `show_progress` and
+`show_phases` require `show_hero`. A card override never changes the sensors
+or the events used by your automations. If automatic detection picks the
+wrong entities, set all three entity IDs explicitly.
 
 ### Theming
 
@@ -319,7 +168,8 @@ my_theme:
   fra-sky-color: "#55b7dc"
   fra-noise-color: "#c62828"
   fra-quiet-color: "#2e7d32"
-  fra-mixed-color: "#ef6c00"
+  fra-mixed-color: "#97610b"
+  fra-track-color: "#dbe0e6"
 ```
 
 ### Entities card
@@ -337,19 +187,214 @@ entities:
   - entity: binary_sensor.fra_betriebsrichtung_aircraft_noise_warning
 ```
 
-## Other airports
+## Entities
 
-This integration is Frankfurt-only, because it reads Frankfurt's official
-operating direction forecast. For any other airport, see
-[Runway Direction](https://github.com/Orishas/runway_direction) — same idea,
-about 2500 airports worldwide, but fed by wind-derived forecasts rather than an
-official one. Where both apply, this one is the more accurate: for Frankfurt,
-keep using it.
+| Entity | English name | State | Purpose |
+| --- | --- | --- | --- |
+| `sensor.fra_betriebsrichtung_current_direction` | Operating direction | `BR 07` / `BR 25` | Current operating direction |
+| `sensor.fra_betriebsrichtung_forecast` | Forecast | Direction, transition or summary | Next slot starting at or after the current time, or a summary when no slots are available |
+| `sensor.fra_betriebsrichtung_next_aircraft_noise` | Next aircraft noise | timestamp | Start of the next forecast slot matching your noise direction |
+| `binary_sensor.fra_betriebsrichtung_aircraft_noise` | Aircraft noise | `on` / `off` | Current direction matches your configured noise direction |
+| `binary_sensor.fra_betriebsrichtung_aircraft_noise_warning` | Aircraft noise warning | `on` / `off` | Aircraft noise is forecast within your warning window |
+
+Check your actual IDs under **Developer tools > States** before copying
+examples. A transition such as `BR 07 / BR 25` matches both noise directions
+for warnings. When no matching start is available the next-noise timestamp
+is unavailable. A missing current reading makes both binary sensors unavailable.
+
+Existing installations that already registered `fra_fra_betriebsrichtung_*`
+entity IDs keep those registry IDs until they are manually renamed in Home
+Assistant or the integration is removed and added again.
+
+### Entity attributes
+
+| Entity | Attributes |
+| --- | --- |
+| `sensor.fra_betriebsrichtung_current_direction` | `label`, `current_since_start`, `current_duration_minutes`, `source`, `last_update` |
+| `sensor.fra_betriebsrichtung_forecast` | `next_slot`, `slots`, `source`, `last_update` |
+| `sensor.fra_betriebsrichtung_next_aircraft_noise` | `noise_direction`, `direction`, `from`, `to`, `date`, `end`, `source`, `last_update` |
+| `binary_sensor.fra_betriebsrichtung_aircraft_noise` | `noise_direction`, `current_direction`, `source`, `last_update` |
+| `binary_sensor.fra_betriebsrichtung_aircraft_noise_warning` | `warning_minutes`, `starts_in_minutes`, `noise_direction`, `next_slot`, `source`, `last_update` |
+
+Missing attributes can be omitted. The `slots` list contains the periods
+supplied by the source, which can include earlier periods. Use `next_slot`
+for the next start. Use ISO timestamps with offsets for calculations.
+Here is one example of a `slots` value.
+
+```json
+[
+  {
+    "from": "06:00",
+    "to": "14:00",
+    "direction": "BR 25",
+    "date": "2026-04-22",
+    "start": "2026-04-22T06:00:00+02:00",
+    "end": "2026-04-22T14:00:00+02:00"
+  }
+]
+```
+
+## Events
+
+The integration fires `fra_betriebsrichtung_direction_changed` when the
+current operating direction changes. For example, if you selected `BR 07` as your
+noise direction, this event indicates that the direction now matches.
+The source timestamp and next slot can be null.
+
+```json
+{
+  "old_direction": "BR 25",
+  "new_direction": "BR 07",
+  "noise_direction": "BR 07",
+  "noise_active": true,
+  "source": "Umwelthaus",
+  "last_update": "22.04.2026 14:05",
+  "next_slot": null
+}
+```
+
+The first successful update after setup or reload establishes a baseline.
+No events are replayed. A forecast without a current reading leaves the
+current direction unavailable. The integration remembers the last confirmed
+direction in memory and compares it with the next confirmed reading, even
+after a fallback-only period or failed polls. It cannot reconstruct unobserved
+intermediate changes or their exact times.
+
+### Additional events in v0.7.1
+
+| Event | When it fires | Event data |
+| --- | --- | --- |
+| `fra_betriebsrichtung_noise_started` | Confirmed direction changes to your configured noise direction | Same seven fields as `direction_changed`, with `noise_active` true |
+| `fra_betriebsrichtung_noise_ended` | Confirmed direction changes away from your noise direction | Same fields, with `noise_active` false |
+| `fra_betriebsrichtung_noise_warning` | The next matching slot enters the warning window while the current direction is known and quiet | `current_direction`, `noise_direction`, `warning_minutes`, `starts_in_minutes`, `next_slot`, `source`, `last_update` |
+| `fra_betriebsrichtung_forecast_changed` | Forecast slots change, appear or disappear, or the direction in a summary-only forecast changes | `old_slots`, `new_slots`, `old_summary_direction`, `new_summary_direction`, `source`, `last_update` |
+| `fra_betriebsrichtung_source_changed` | The source or combination of sources supplying usable data changes | `old_source`, `new_source`, `fallback_used`, `last_update` |
+
+Noise refers to your integration setting, independent of dashboard overrides.
+Start and end events reflect the confirmed operating direction.
+Expect one direction event and one corresponding noise event per observed
+switch. Use just one of these triggers for a single notification.
+
+Warnings use the same rule as the warning binary sensor, checked on refresh
+and once a minute. A start already inside the window at setup is silent.
+Repeated updates for that start stay silent, even if a slot disappears and
+returns. A rescheduled start can produce another warning. A forecast that
+includes both directions can trigger a warning, but cannot confirm a switch.
+
+Forecast comparisons ignore changes to publication time alone. Summary
+directions are null when structured slots are available. Slot lists use the
+same format as the forecast sensor. A failed poll alone sends no events.
+
+### Check an event
+
+In [Developer tools](https://www.home-assistant.io/docs/tools/dev-tools/),
+open **Events**, enter the full event name under **Listen to events** and
+start listening. Refreshing an unchanged direction will not trigger a switch.
+Manually firing an event can trigger real automations and does not verify the integration.
+
+## Service action
+
+### `fra_betriebsrichtung.refresh`
+
+Run this action without parameters to fetch fresh data. Set
+`response_variable` in an automation to read these fields.
+
+- `current_direction`
+- `forecast_direction`
+- `noise_active`
+- `next_noise_slot`
+- `source`
+- `last_update`
+
+If no config entry is loaded or the refresh fails, the action raises a Home
+Assistant error so automations do not continue with stale data.
+
+A successful fallback-only refresh can return `null` for `current_direction`
+and `noise_active`. A summary without timed slots can leave `forecast_direction`
+and `next_noise_slot` null. Only act on a positive match such as
+`{{ fra.noise_active is true }}`.
+
+## Automation examples
+
+Paste each block into the YAML editor of a **separate automation**.
+The examples create a notification inside Home Assistant, so they need
+no mobile app or device-specific action. To use `automations.yaml`, add
+each automation as a list item as described in the
+[Home Assistant YAML guide](https://www.home-assistant.io/docs/automation/yaml/).
+
+### Notify when aircraft noise starts
+
+Use `fra_betriebsrichtung_noise_ended` instead for the return to quiet.
+Adjust the message accordingly.
+
+```yaml
+alias: "FRA – Noise direction active"
+triggers:
+  - trigger: event
+    event_type: fra_betriebsrichtung_noise_started
+actions:
+  - action: persistent_notification.create
+    data:
+      title: "FRA"
+      message: >-
+        {{ trigger.event.data.new_direction }} is now active.
+        Aircraft noise is likely at your location.
+```
+
+### Notify before forecast aircraft noise starts
+
+```yaml
+alias: "FRA – Advance warning"
+triggers:
+  - trigger: event
+    event_type: fra_betriebsrichtung_noise_warning
+actions:
+  - action: persistent_notification.create
+    data:
+      title: "FRA"
+      message: >-
+        Aircraft noise expected in {{ trigger.event.data.starts_in_minutes }}
+        minutes ({{ trigger.event.data.noise_direction }}).
+```
+
+### React to direction changes
+
+```yaml
+alias: "FRA – Direction changed"
+triggers:
+  - trigger: event
+    event_type: fra_betriebsrichtung_direction_changed
+actions:
+  - action: persistent_notification.create
+    data:
+      title: "FRA"
+      message: >-
+        Operating direction changed from {{ trigger.event.data.old_direction }}
+        to {{ trigger.event.data.new_direction }}.
+```
+
+### Refresh before a critical automation
+
+```yaml
+alias: "FRA – Morning check"
+triggers:
+  - trigger: time
+    at: "06:00:00"
+actions:
+  - action: fra_betriebsrichtung.refresh
+    response_variable: fra
+  - condition: template
+    value_template: "{{ fra.noise_active is true }}"
+  - action: persistent_notification.create
+    data:
+      title: "FRA"
+      message: "Aircraft noise is likely under {{ fra.current_direction }}."
+```
 
 ## Data sources
 
-The integration polls every 30 minutes and uses public HTML pages only. No
-hidden or undocumented API endpoints.
+The integration polls public HTML pages every 30 minutes. It reports a
+confirmed change when detected, which can be later than the actual switch.
 
 - Primary: <https://www.umwelthaus.org/fluglaerm/anwendungen-service/aktuelle-betriebsrichtung-und-prognose/>
 - Fallback: <https://betriebsrichtungsprognose.de/frankfurt-fra/>
@@ -360,24 +405,36 @@ This does not increase the polling rate. A manual refresh waits for a new fetch.
 The fallback source is used when primary data is incomplete or unavailable,
 including when the primary page provides only a summary without forecast slots.
 
-The fallback derives the operating direction from wind data rather than
-publishing an official forecast. Where that derivation is not meaningful —
-a tendency close to zero, or wind below 3 kn, where an airport follows its
-preferred operating direction instead of the wind — no slot is reported, so
-the forecast shows a gap rather than a guess.
+The fallback estimates future operating direction from wind data. It cannot
+confirm the current direction. The integration skips weak tendencies and
+readings with wind speeds below 3 kn. These intervals appear as gaps.
 
 ## Troubleshooting
 
-- If entities are unavailable, open the integration diagnostics from
-  **Settings > Devices & services**. `fallback_used: true` means the primary
-  source was incomplete and the fallback supplied missing data.
-- Website structures can change. Parser failures are handled gracefully — the
-  integration does not invent operating direction data.
-- If the dashboard card is missing after an update, force-reload the browser.
-  The card is versioned with the integration, so a cached copy is replaced on
-  the next reload.
+| Symptom | What to check |
+| --- | --- |
+| Card missing after an update | Restart Home Assistant, then force-reload the browser with Ctrl/Cmd + Shift + R. The card resource is registered automatically. |
+| Forecast visible but current direction unavailable | Check the source. A forecast-only fallback cannot establish current noise exposure. |
+| No warning | Check the configured noise direction and warning window. An already active noise period, unavailable direction or missing timed slot prevents a new warning. |
+| Two notifications for one change | Check whether the automation listens to both the direction event and a noise start or end event. |
+| Card and automation disagree | Check the card's `noise_direction` override and the selected sensor IDs. |
+| All entities unavailable | Try [refresh](#service-action), then check the Home Assistant logs and integration diagnostics. Changes to the public HTML may affect parsing. |
+
+Under **Settings > Devices & services**, open FRA Betriebsrichtung and
+download diagnostics. `data.fallback_used` indicates that fallback data
+contributed. `data.last_success` and `data.errors` describe the last successful
+update. If no update has succeeded, `data` can be null.
+
+## Other airports
+
+This integration covers Frankfurt only. For other airports, see
+[Runway Direction](https://github.com/Orishas/runway_direction).
 
 ## Development
+
+Use Python 3.14 and Node.js 24 as in the [test workflow](.github/workflows/tests.yml).
+Install Home Assistant Core, beautifulsoup4 and pytest in a virtual environment.
+The preview uses simulated entities and does not connect to your HA instance.
 
 ```bash
 # Run these suites in separate processes to isolate the HA stubs.
