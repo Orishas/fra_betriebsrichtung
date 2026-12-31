@@ -139,6 +139,8 @@ try {
 
     // Select the past side of the moving marker, then advance one minute.
     const past = bar.locator(".seg.past").last();
+    // Leave the desktop pointer over a different segment during the redraw.
+    if (width === 1440) await last.hover();
     await past.evaluate((el) => el.click());
     const pastStart = await past.getAttribute("data-start");
     await card.evaluate((c) => {
@@ -146,6 +148,12 @@ try {
       Date.now = () => later;
       c._renderIfChanged();
     });
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
     assert.equal(
       await bar
         .locator(".selected.past")

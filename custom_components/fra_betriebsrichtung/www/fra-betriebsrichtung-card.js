@@ -1326,14 +1326,24 @@ class FraBetriebsrichtungCard extends HTMLElement {
         if (compact) choose(event.target.closest(".seg"));
         else showTooltip(event);
       };
-      track.addEventListener("pointerover", point);
+      // Replacing the DOM can fire pointerover under a stationary mouse.
+      // Only deliberate movement should replace the restored selection.
+      if (!compact) track.addEventListener("pointerover", point);
       track.addEventListener("pointerleave", (event) => {
         if (event.pointerType === "mouse" && event.relatedTarget !== tooltip)
           hideTooltip();
       });
       track.addEventListener("click", point);
       track.addEventListener("pointermove", (event) => {
-        if (event.pointerType !== "touch") return;
+        if (event.pointerType !== "touch") {
+          if (
+            compact &&
+            (!event.target.closest(".selected") ||
+              !tooltip?.classList.contains("visible"))
+          )
+            point(event);
+          return;
+        }
         const target = root.elementFromPoint(event.clientX, event.clientY);
         if (track.contains(target)) point({ target });
       });
