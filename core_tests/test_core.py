@@ -40,6 +40,8 @@ async def _exercise_core(config_dir):
         "direction_changed",
         "noise_started",
         "noise_ended",
+        "data_unavailable",
+        "data_restored",
         "noise_warning",
         "forecast_changed",
         "source_changed",
@@ -95,7 +97,10 @@ async def _exercise_core(config_dir):
         entities = []
         for platform in (sensor, binary_sensor):
             await platform.async_setup_entry(hass, entry, entities.extend)
-        assert len(entities) == 5
+        assert len(entities) == 15
+        assert len({entity.unique_id for entity in entities}) == 15
+        assert entities[3].native_value is None
+        assert entities[6].native_value == 8
         await expect()
         warning = entities[-1]
         assert warning.is_on is False
@@ -165,11 +170,15 @@ async def _exercise_core(config_dir):
             await fra._async_handle_refresh(hass, SimpleNamespace(return_response=True))
         assert not warning.available
         tick(clock.return_value)
-        await expect()
+        await expect("data_unavailable")
         fetch.side_effect = [east]
         await coordinator.async_refresh()
         await expect(
-            "direction_changed", "noise_started", "source_changed", "forecast_changed"
+            "data_restored",
+            "direction_changed",
+            "noise_started",
+            "source_changed",
+            "forecast_changed",
         )
         # An expired primary slot must not hide a valid fallback.
         expired = east.replace(str(start), str(start - 86400))
@@ -239,6 +248,8 @@ async def _history(config_dir):
     )
     periods = await restored.async_record(east, noon + timedelta(hours=1))
     assert len(periods) == 2
+    # A cached pre-switch report must not erase the newer observation.
+    assert await restored.async_record(west, noon + timedelta(hours=2)) == periods
     attrs = sensor._current_attrs(replace(east, observed_periods=periods))
     assert attrs["observed_periods"][0] == {
         "start": start.isoformat(),
@@ -255,3 +266,40 @@ async def _history(config_dir):
     )
     await fra.async_remove_entry(hass, SimpleNamespace(entry_id=key))
     assert await restored.store.async_load() is None
+
+
+def test_verification_freezes_prior_prediction(tmp_path):
+    asyncio.run(_verification(str(tmp_path)))
+
+
+async def _verification(folder):
+    from custom_components.fra_betriebsrichtung.history import Observation
+    from custom_components.fra_betriebsrichtung.models import (
+        ForecastSlot,
+        FraBetriebsrichtungData,
+    )
+    from custom_components.fra_betriebsrichtung.verification import ForecastVerification
+
+    hass = HomeAssistant(folder)
+    now = datetime(2026, 1, 1, 8, 15, tzinfo=UTC)
+    future = now + timedelta(hours=3)
+    sample = ForecastSlot(
+        "08:15", "11:15", "BR 07", start_iso=now.isoformat(), end_iso=future.isoformat()
+    )
+    data = FraBetriebsrichtungData(forecast_slots=(sample,))
+    score = ForecastVerification(hass, "review")
+    assert await score.async_score(data, [], now) == (0, 0)
+    await score.async_score(
+        replace(data, forecast_slots=(replace(sample, direction="BR 25"),)),
+        [],
+        now + timedelta(minutes=10),
+    )
+    restored = ForecastVerification(hass, "review")
+    await restored.async_load()
+    assert await restored.async_score(
+        data, [Observation(now, future, "BR 07")], future
+    ) == (1, 1)
+    assert await restored.async_score(
+        data, [Observation(now, future, "BR 25")], future
+    ) == (0, 1)
+    assert await restored.async_score(data, [], future + timedelta(days=8)) == (0, 0)

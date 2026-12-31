@@ -16,9 +16,12 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.14"
-      - run: python -m pip install "homeassistant==${{ matrix.core }}" "beautifulsoup4>=4.13.3" pytest
-      - run: python -m pytest tests
-      - run: python -m pytest core_tests
+      - run: python -m pip install "homeassistant==${{ matrix.core }}" "beautifulsoup4>=4.13.3" pytest coverage ruff==0.17.8
+      - run: ruff check
+      - run: python -m scripts.validate_docs
+      - run: coverage run --source=custom_components/fra_betriebsrichtung -m pytest tests
+      - run: coverage run --append --source=custom_components/fra_betriebsrichtung -m pytest core_tests
+      - run: coverage report -m
   card:
     runs-on: ubuntu-latest
     steps:
@@ -26,6 +29,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
+      - run: node scripts/build_card.mjs --check
       - run: node --test tests/card.test.mjs
       - run: npm install --no-save --ignore-scripts playwright@1.66.0 axe-core@4.14.1
       - run: npx playwright install --with-deps chromium

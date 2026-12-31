@@ -31,7 +31,7 @@ Du brauchst Home Assistant Core ab 2026.4.0 und eine Internetverbindung.
 4. Stelle die **Vorwarnzeit** ein. Der Standard beträgt 60 Minuten. Möglich
    sind 0 bis 360 Minuten in Fünferschritten. Bei 0 hast du keinen Vorlauf.
 
-Du kannst beide Werte später in den Optionen ändern. Die Integration lässt
+Du kannst die Werte später in den Optionen ändern. Die Integration lässt
 sich einmal einrichten. Für eine manuelle Installation kopiere den ganzen
 Ordner `custom_components/fra_betriebsrichtung` einschließlich `www` in das
 Konfigurationsverzeichnis. Die Datei muss danach unter
@@ -73,6 +73,19 @@ type: custom:fra-betriebsrichtung-card
 - **Fortschritt** — Der Balken erscheint, wenn der Beginn der aktuellen
   Betriebsrichtung bekannt ist und die Prognose bis zum Wechsel durchgehend
   vorliegt. Die Landebahnen sind schematisch dargestellt.
+
+Mit `show_history: true` und `include_current: true` siehst du bei bekannter
+Lärmrichtung den [Wochenverlauf](images/week.png). Er umfasst heute und sechs
+vorherige Kalendertage in der Browser-Zeitzone. Die Prozentzahl zeigt, welcher
+Teil des ganzen Tages bestätigt ist. Ein Strich bedeutet fehlende Messwerte.
+Der Sensor für 168 Stunden verwendet ein gleitendes Zeitfenster.
+
+Mit `show_quality: true` zeigt die Karte, wie oft eine vorhergesagte Richtung
+später bestätigt wurde. Für jede volle UTC-Stunde zählt die erste eindeutige
+Prognose mit 60 bis 120 Minuten Vorlauf. Der Prognosesensor zählt Treffer
+(`matching_samples`) und überprüfbare Stichproben (`verified_samples`) der
+letzten sieben Tage. Fehlende Beobachtungen bleiben außen vor. Die Trefferquote
+sagt nichts über den exakten Wechselzeitpunkt aus.
 
 Ab v0.7.4 speichert die Integration bis zu sieben Tage bestätigter Zeiträume
 lokal in Home Assistant. Sie bleiben nach einem Wechsel und einem Neustart
@@ -157,7 +170,10 @@ eines dieser beiden Events.
 
 Beim Start oder Neuladen löst die erste erfolgreiche Abfrage keine Events aus.
 Eine bereits laufende Vorwarnung wird nicht nachgeholt. Derselbe Startzeitpunkt
-wird während des laufenden Betriebs nur einmal gemeldet. Eine verschobene
+wird je Vorwarnzeit einmal gemeldet. Du kannst zusätzlich zur Hauptwarnzeit
+weitere Zeiten für Fluglärm wählen, etwa 120 und 15 Minuten. Der Binärsensor
+und die Ruhevorwarnung nutzen die Hauptwarnzeit. Werden mehrere Schwellen
+gleichzeitig erreicht, gilt die kürzeste fällige Zeit (`warning_minutes`). Eine verschobene
 Startzeit kann eine neue Warnung auslösen.
 
 Liefert die Ersatzquelle vorübergehend nur eine Prognose, bleibt die letzte
@@ -231,6 +247,31 @@ actions:
       title: "FRA"
       message: "Bei {{ fra.current_direction }} ist hier Fluglärm zu erwarten."
 ```
+
+### Weitere Sensoren und Events
+
+Die zusätzlichen Sensoren haben ebenfalls das Präfix `fra_betriebsrichtung_`.
+`next_change` benötigt eine durchgehende Prognose. `next_quiet` meldet
+den nächsten bekannten Beginn einer Ruhephase. `noise_today`,
+`noise_yesterday` und `noise_last_7_days` zeigen bestätigte Stunden
+für heute, gestern und die letzten 168 Stunden. `noise_forecast_today`
+gilt für den Rest des Frankfurter Tages. Prüfe bei Teilsummen
+`covered_minutes`, `coverage_percent` und `complete`. Ohne Abdeckung
+bleibt der Wert unbekannt. `current_duration` zählt Minuten.
+Die Diagnosesensoren `data_source`, `last_success` und der Binärsensor
+`fallback` sind anfangs deaktiviert.
+
+| Event | Auslöser |
+| --- | --- |
+| `fra_betriebsrichtung_noise_warning_cancelled` | Die Prognose zeigt am angekündigten Beginn Ruhe und keinen späteren Lärmbeginn. Eine Lücke genügt nicht. |
+| `fra_betriebsrichtung_noise_rescheduled` | Der angekündigte Beginn verschiebt sich. `old_start`, `new_start` und `shift_minutes` zeigen die Änderung. |
+| `fra_betriebsrichtung_data_unavailable` | Beide Quellen fallen nach einem erfolgreichen Abruf aus. Einmal pro Ausfall. |
+| `fra_betriebsrichtung_data_restored` | Erstmals liegen wieder brauchbare Daten vor. |
+| `fra_betriebsrichtung_quiet_warning` | Bei Fluglärm rückt eine Ruhephase ins Vorwarnfenster. |
+
+Auch ohne Zukunftsprognose bleiben bestätigte Stunden sichtbar. Rückdatierte
+Meldungen, die einen neueren Richtungswechsel überschreiben würden, werden
+zurückgehalten. Sie erscheinen in der Diagnose unter `data.errors`.
 
 ## Fehlersuche
 

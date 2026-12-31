@@ -71,6 +71,7 @@ class FraBetriebsrichtungData:
     last_update: str | None = None
     health: SourceHealth = field(default_factory=SourceHealth)
     observed_periods: tuple[Observation, ...] = ()
+    verification: tuple[int, int] = (0, 0)
 
     @property
     def primary_ok(self) -> bool | None:

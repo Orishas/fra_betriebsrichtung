@@ -17,6 +17,7 @@ from homeassistant.helpers.selector import (
 )
 
 from .const import (
+    CONF_EXTRA_WARNINGS,
     CONF_NOISE_DIRECTION,
     CONF_WARNING_MINUTES,
     DEFAULT_NOISE_DIRECTION,
@@ -42,6 +43,7 @@ def _noise_direction_schema(default: str = DEFAULT_NOISE_DIRECTION) -> vol.Schem
 def _options_schema(
     default_noise_direction: str = DEFAULT_NOISE_DIRECTION,
     default_warning_minutes: int = DEFAULT_WARNING_MINUTES,
+    extras: list[str] | None = None,
 ) -> vol.Schema:
     """Return the setup/options schema."""
     default_option = DIRECTION_TO_OPTION.get(
@@ -55,6 +57,11 @@ def _options_schema(
                     options=list(NOISE_DIRECTION_OPTIONS),
                     mode=SelectSelectorMode.LIST,
                     translation_key=CONF_NOISE_DIRECTION,
+                )
+            ),
+            vol.Optional(CONF_EXTRA_WARNINGS, default=extras or []): SelectSelector(
+                SelectSelectorConfig(
+                    multiple=True, options=[str(i) for i in range(5, 361, 5)]
                 )
             ),
             vol.Required(
@@ -100,6 +107,7 @@ class FraBetriebsrichtungConfigFlow(ConfigFlow, domain=DOMAIN):
                         user_input[CONF_NOISE_DIRECTION]
                     ],
                     CONF_WARNING_MINUTES: user_input[CONF_WARNING_MINUTES],
+                    CONF_EXTRA_WARNINGS: user_input.get(CONF_EXTRA_WARNINGS, []),
                 },
             )
 
@@ -125,6 +133,7 @@ class FraBetriebsrichtungOptionsFlow(OptionsFlow):
                         user_input[CONF_NOISE_DIRECTION]
                     ],
                     CONF_WARNING_MINUTES: user_input[CONF_WARNING_MINUTES],
+                    CONF_EXTRA_WARNINGS: user_input.get(CONF_EXTRA_WARNINGS, []),
                 },
             )
 
@@ -139,5 +148,6 @@ class FraBetriebsrichtungOptionsFlow(OptionsFlow):
                     CONF_WARNING_MINUTES,
                     DEFAULT_WARNING_MINUTES,
                 ),
+                self.config_entry.options.get(CONF_EXTRA_WARNINGS, []),
             ),
         )

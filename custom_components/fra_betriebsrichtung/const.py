@@ -61,3 +61,11 @@ ATTR_SOURCE = "source"
 ATTR_STARTS_IN_MINUTES = "starts_in_minutes"
 ATTR_TO = "to"
 ATTR_WARNING_MINUTES = "warning_minutes"
+
+EVENT_NOISE_CANCELLED = f"{DOMAIN}_noise_warning_cancelled"
+EVENT_NOISE_RESCHEDULED = f"{DOMAIN}_noise_rescheduled"
+EVENT_DATA_UNAVAILABLE = f"{DOMAIN}_data_unavailable"
+EVENT_DATA_RESTORED = f"{DOMAIN}_data_restored"
+EVENT_QUIET_WARNING = f"{DOMAIN}_quiet_warning"
+
+CONF_EXTRA_WARNINGS = "extra_warnings"

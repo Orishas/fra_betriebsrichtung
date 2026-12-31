@@ -20,6 +20,8 @@ class EntityDescription:
     translation_key: str | None = None
     icon: str | None = None
     device_class: Any = None
+    entity_category: Any = None
+    entity_registry_enabled_default: bool = True
 
 
 class ConfigEntry:
@@ -113,7 +115,9 @@ binary_sensor.BinarySensorEntity = type("BinarySensorEntity", (), {})
 binary_sensor.BinarySensorEntityDescription = EntityDescription
 
 sensor = _module("homeassistant.components.sensor")
-sensor.SensorDeviceClass = types.SimpleNamespace(TIMESTAMP="timestamp")
+sensor.SensorDeviceClass = types.SimpleNamespace(
+    TIMESTAMP="timestamp", DURATION="duration"
+)
 sensor.SensorEntity = type("SensorEntity", (), {})
 sensor.SensorEntityDescription = EntityDescription
 
@@ -122,6 +126,7 @@ config_entries.ConfigEntry = ConfigEntry
 
 const = _module("homeassistant.const")
 const.CONF_SCAN_INTERVAL = "scan_interval"
+const.EntityCategory = types.SimpleNamespace(DIAGNOSTIC="diagnostic")
 const.Platform = types.SimpleNamespace(SENSOR="sensor", BINARY_SENSOR="binary_sensor")
 
 core = _module("homeassistant.core")

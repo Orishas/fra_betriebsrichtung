@@ -26,6 +26,7 @@ from .entity import (
 from .frontend import async_register_card
 from .history import DirectionHistory
 from .models import FraBetriebsrichtungData
+from .verification import ForecastVerification
 
 PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -69,6 +70,7 @@ async def async_setup_entry(
         async_get_clientsession(hass),
     )
     await coordinator.history.async_load()
+    await coordinator.verification.async_load()
     # Keep async_refresh here so entities are created as unavailable when
     # both public sources are temporarily unreachable during setup.
     await coordinator.async_refresh()
@@ -79,7 +81,7 @@ async def async_setup_entry(
     @callback
     def update_forecast_clock(now: datetime) -> None:
         """Advance warning windows even when the source has not changed."""
-        if coordinator.last_update_success and coordinator.data.forecast_slots:
+        if coordinator.last_update_success:
             coordinator.events.check_warning(coordinator.data, now)
             coordinator.async_update_listeners()
 
@@ -104,6 +106,7 @@ async def async_remove_entry(
 ) -> None:
     """Remove local observations when the config entry is deleted."""
     await DirectionHistory(hass, entry.entry_id).store.async_remove()
+    await ForecastVerification(hass, entry.entry_id).store.async_remove()
 
 
 async def _async_update_listener(

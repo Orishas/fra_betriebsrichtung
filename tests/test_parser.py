@@ -377,3 +377,13 @@ def test_source_boundaries_are_sorted_and_conflicts_become_gaps(monkeypatch):
         assert data.forecast_slots[0].start == "06:00"
         assert data.forecast_slots[0].end == "07:00"
         assert data.forecast_slots[1].start == "08:00"
+
+
+def test_regular_winter_boundaries_keep_repeated_hour():
+    points = [
+        (datetime(2026, 10, 24, 22, tzinfo=BERLIN), "BR 25"),
+        (datetime(2026, 10, 25, 6, tzinfo=BERLIN), "BR 07"),
+    ]
+    a, b = parser._ordered_slots(points, 8)
+    assert a.end_iso == b.start_iso
+    assert (a.bounds()[1] - a.bounds()[0]).total_seconds() == 9 * 3600

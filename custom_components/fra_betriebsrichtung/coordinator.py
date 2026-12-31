@@ -13,6 +13,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_EXTRA_WARNINGS,
     DOMAIN,
     FALLBACK_URL,
     UMWELTHAUS_URL,
@@ -27,6 +28,7 @@ from .parser import (
     parse_fallback,
     parse_umwelthaus,
 )
+from .verification import ForecastVerification
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -57,8 +59,12 @@ class FraBetriebsrichtungCoordinator(DataUpdateCoordinator[FraBetriebsrichtungDa
         )
         self._session = session
         self.history = DirectionHistory(hass, entry.entry_id)
+        self.verification = ForecastVerification(hass, entry.entry_id)
         self.events = FraEvents(
-            hass, configured_noise_direction(entry), configured_warning_minutes(entry)
+            hass,
+            configured_noise_direction(entry),
+            configured_warning_minutes(entry),
+            tuple(int(i) for i in entry.options.get(CONF_EXTRA_WARNINGS, [])),
         )
 
     async def _async_update_data(self) -> FraBetriebsrichtungData:
@@ -77,7 +83,19 @@ class FraBetriebsrichtungCoordinator(DataUpdateCoordinator[FraBetriebsrichtungDa
 
         if primary is not None:
             errors.extend(primary.errors)
-            primary = primary.usable_at(dt_util.now())
+            if self.history.contradicts_history(primary):
+                errors.append("Umwelthaus: conflicting backdated observation")
+                primary = replace(
+                    primary,
+                    current_direction=None,
+                    current_label=None,
+                    current_since_start=None,
+                    current_duration_minutes=None,
+                )
+                if not primary.has_forecast:
+                    primary = None
+            if primary is not None:
+                primary = primary.usable_at(dt_util.now())
         if primary is None or not (primary.has_current and primary.forecast_slots):
             fallback_attempted = True
             try:
@@ -92,9 +110,11 @@ class FraBetriebsrichtungCoordinator(DataUpdateCoordinator[FraBetriebsrichtungDa
         data = merge_data(primary, fallback)
         if data is not None and data.has_any_data:
             now = dt_util.now()
+            periods = await self.history.async_record(data, now)
             data = replace(
                 data,
-                observed_periods=await self.history.async_record(data, now),
+                observed_periods=periods,
+                verification=await self.verification.async_score(data, periods, now),
                 health=SourceHealth(
                     primary_ok=primary is not None and primary.has_any_data,
                     fallback_ok=(
@@ -112,6 +132,8 @@ class FraBetriebsrichtungCoordinator(DataUpdateCoordinator[FraBetriebsrichtungDa
             return data
 
         message = "; ".join(errors) if errors else "No usable operating direction data"
+        if self.data is not None:
+            self.events.failed()
         raise UpdateFailed(message)
 
     async def _fetch_text(self, url: str) -> str:

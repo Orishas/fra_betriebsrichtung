@@ -8,6 +8,7 @@ from homeassistant.core import HomeAssistant
 
 from . import FraBetriebsrichtungConfigEntry
 from .const import (
+    CONF_EXTRA_WARNINGS,
     CONF_NOISE_DIRECTION,
     CONF_WARNING_MINUTES,
     DEFAULT_NOISE_DIRECTION,
@@ -22,10 +23,13 @@ async def async_get_config_entry_diagnostics(
     entry: FraBetriebsrichtungConfigEntry,
 ) -> dict[str, Any]:
     """Return diagnostics for a config entry."""
-    data = entry.runtime_data.coordinator.data
+    coordinator = entry.runtime_data.coordinator
+    data = coordinator.data
     return {
         "domain": DOMAIN,
+        "last_update_success": getattr(coordinator, "last_update_success", None),
         "options": {
+            CONF_EXTRA_WARNINGS: entry.options.get(CONF_EXTRA_WARNINGS, []),
             CONF_NOISE_DIRECTION: entry.options.get(
                 CONF_NOISE_DIRECTION,
                 DEFAULT_NOISE_DIRECTION,
@@ -38,6 +42,8 @@ async def async_get_config_entry_diagnostics(
         "data": None
         if data is None
         else {
+            "matching_samples": data.verification[0],
+            "verified_samples": data.verification[1],
             "current_direction": data.current_direction,
             "current_since_start": data.current_since_start,
             "current_duration_minutes": data.current_duration_minutes,

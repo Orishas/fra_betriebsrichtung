@@ -54,7 +54,10 @@ then restart Home Assistant.
    The defaults are `BR 07` and 60 minutes. Choose a positive window for
    advance notice. Zero provides no lead time.
 
-You can change both options later from the integration options. Only one
+4. Optionally add more noise warning times in 5-minute steps from 5 to 360.
+   For example, combine 120 and 15 with the default 60 minutes.
+
+You can change these options later from the integration options. Only one
 config entry is supported.
 
 For example, with `BR 07` and 60 minutes selected, a slot starting at 14:00
@@ -136,6 +139,7 @@ Sunday morning" readable at a glance:
 type: custom:fra-betriebsrichtung-card
 layout: days
 days: 5
+show_history: true
 ```
 
 `compact` draws a single continuous bar, for a dense dashboard:
@@ -146,6 +150,19 @@ layout: compact
 days: 3
 show_hero: false
 ```
+
+With `show_history: true`, expand [the weekly view](docs/images/week.png)
+for today and six previous browser-local dates. The percentage is the observed
+fraction of the entire day, including on 23- and 25-hour days. A dash means no
+observations. The chart needs `include_current` and a known noise direction.
+The 168-hour sensor uses a rolling interval, so totals can differ.
+
+With `show_quality`, the card compares predictions with later observations.
+For each UTC hour, the first unambiguous prediction made 60–120 minutes
+beforehand is saved locally. The forecast sensor counts `matching_samples`
+out of `verified_samples` over seven days. Only samples with an observed
+direction at the target instant count. This measures direction agreement,
+not exact switch times or sound levels.
 
 ### Card options
 
@@ -163,6 +180,8 @@ show_hero: false
 | `show_totals` | boolean | `true` | Daily noise totals alongside day bars |
 | `show_legend` | boolean | `true` | Colour legend |
 | `show_now` | boolean | `true` | Current-time marker |
+| `show_history` | boolean | `false` | Expandable history for today and six previous days |
+| `show_quality` | boolean | `true` | Coverage status and sampled forecast matches |
 | `show_footer` | boolean | `true` | Source and update time |
 | `include_current` | boolean | `true` | Include the current and previously observed periods |
 | `noise_direction` | `auto` \| `BR 07` \| `BR 25` | `auto` | Override the direction for this card only |
@@ -303,15 +322,18 @@ Start and end events reflect the confirmed operating direction.
 Expect one direction event and one corresponding noise event per observed
 switch. Use just one of these triggers for a single notification.
 
-Warnings use the same rule as the warning binary sensor, checked on refresh
-and once a minute. A start already inside the window at setup is silent.
-Repeated updates for that start stay silent, even if a slot disappears and
+The warning binary sensor and quiet warning use the primary window.
+Noise warning events also use extra windows. Checks run on refresh and
+once a minute. If a late forecast crosses several thresholds at once,
+only the shortest due threshold fires. Filter on `warning_minutes` if
+an automation needs just one threshold. A start already inside the window at setup is silent.
+Repeated updates for that start and threshold stay silent, even if a slot disappears and
 returns. A rescheduled start can produce another warning. A forecast that
 includes both directions can trigger a warning, but cannot confirm a switch.
 
 Forecast comparisons ignore changes to publication time alone. Summary
 directions are null when structured slots are available. Slot lists use the
-same format as the forecast sensor. A failed poll alone sends no events.
+same format as the forecast sensor. A failed poll leaves the forecast baseline unchanged. See the outage events below.
 
 ### Check an event
 
@@ -342,6 +364,30 @@ A successful fallback-only refresh can return `null` for `current_direction`
 and `noise_active`. A summary without timed slots can leave `forecast_direction`
 and `next_noise_slot` null. Only act on a positive match such as
 `{{ fra.noise_active is true }}`.
+
+### Additional metrics and events
+
+The added sensors use the same `fra_betriebsrichtung_` prefix. `next_change`
+requires continuous coverage. `next_quiet` reports the next known quiet start.
+`noise_today`, `noise_yesterday` and `noise_last_7_days` report confirmed
+hours, the last covering a rolling 168 hours. `noise_forecast_today` covers
+the remainder of the Frankfurt day. Check `coverage_percent`, `covered_minutes`
+and `complete` before using a partial total. Missing coverage means unknown.
+`current_duration` is measured in minutes. Diagnostic sensors `data_source`
+and `last_success` and binary sensor `fallback` start disabled.
+
+| Event | When it fires |
+| --- | --- |
+| `fra_betriebsrichtung_noise_warning_cancelled` | A forecast explicitly replaces a warned start with quiet operation and has no later noise start. |
+| `fra_betriebsrichtung_noise_rescheduled` | The next warned start moves. Includes `old_start`, `new_start` and signed `shift_minutes`. |
+| `fra_betriebsrichtung_data_unavailable` | Both sources fail after a successful update, once per outage. |
+| `fra_betriebsrichtung_data_restored` | The next usable update succeeds. |
+| `fra_betriebsrichtung_quiet_warning` | A known quiet start enters the warning window during noise. |
+
+When coverage is missing at the announced time no cancellation is inferred.
+An active observation remains visible without a forecast. A backdated report
+that would erase a newer opposing observation is quarantined. Review
+`data.errors` before using a conflicting report.
 
 ## Automation examples
 
@@ -467,7 +513,7 @@ Actions. With the test dependencies installed, run
 Under **Settings > Devices & services**, open FRA Betriebsrichtung and
 download diagnostics. `data.fallback_used` indicates that fallback data
 contributed. `data.last_success` and `data.errors` describe the last successful
-update. If no update has succeeded, `data` can be null.
+update. Check top-level `last_update_success` for the latest poll. If no update has succeeded, `data` can be null.
 
 ## Other airports
 
@@ -475,6 +521,10 @@ This integration covers Frankfurt only. For other airports, see
 [Runway Direction](https://github.com/Orishas/runway_direction).
 
 ## Development
+
+See the [upgrade and field test guide](docs/Development.md) and
+[change log](CHANGELOG.md). Edit the modules in `frontend/`, then run
+`node scripts/build_card.mjs` to update the bundled resource.
 
 Use Python 3.14 and Node.js 24 as in the [test workflow](.github/workflows/tests.yml).
 Install Home Assistant Core, beautifulsoup4 and pytest in a virtual environment.

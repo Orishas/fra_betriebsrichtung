@@ -1,0 +1,68 @@
+# Upgrading and validating FRA Betriebsrichtung
+
+## Upgrade from v0.7.4
+
+1. Back up the Home Assistant configuration and local storage. Record the current
+   entity IDs, direction option, warning window and any custom card settings.
+2. Update the whole integration including `www`. Keep the existing entry.
+   Removing it deletes its observations and forecast samples. Restart Home
+   Assistant and refresh the browser cache.
+3. Compare the original entity IDs and options. The version-1 list of observed
+   periods remains readable. No additional warning thresholds are enabled by
+   default. Forecast verification starts empty and needs future observations.
+4. Check automations that react to every noise warning before enabling extra
+   thresholds. Use the event examples in the [guide](../README.md).
+5. If the upgrade fails, restore the previous component and matching backup.
+   Avoid manually editing Home Assistant storage.
+
+## Data flow
+
+The coordinator polls the primary page, supplements missing forecast data
+when possible and publishes a snapshot. A local timer checks warning windows
+between polls. A forecast alone cannot confirm a direction. The event tracker
+keeps its baseline and warning state in memory. Reloading starts a new baseline.
+
+Direction history and hourly prediction samples use separate per-entry Home
+Assistant stores. Calculations compare instants in UTC. Daily metrics use
+Europe/Berlin and the chart uses the browser calendar. Seven days of past
+samples are retained on update. Recorder history has its own retention policy.
+Diagnostics expose aggregate counts. Avoid sharing raw config or storage files.
+
+## Reproducing checks
+
+Use the Python and Node versions in the [workflow](../.github/workflows/tests.yml).
+Run the unit and Core suites in separate processes because the unit tests use
+module stubs. The Core tests use temporary storage and offline source fixtures.
+
+```sh
+ruff check
+python -m scripts.validate_docs
+coverage run --source=custom_components/fra_betriebsrichtung -m pytest tests
+coverage run --append --source=custom_components/fra_betriebsrichtung -m pytest core_tests
+coverage report -m
+node scripts/build_card.mjs --check
+node --test tests/card.test.mjs
+node tests/browser.mjs
+```
+
+The browser suite requires Playwright, Chromium and axe-core. Rebuild edited
+frontend modules with `node scripts/build_card.mjs`. Run
+`python -m scripts.check_sources` separately to test the public pages.
+
+## Field validation before stable release
+
+The four-week simulation exercises the old history format, options, intermittent
+data, a 50-hour gap, weekly store reloads and the autumn clock change.
+It cannot establish live forecast accuracy or prove delivery of automations.
+
+- Observe a test installation for four weeks. Log Core version, date, confirmed
+  switches in both directions, warning thresholds and actual notification times.
+  Compare each switch to the next successful poll. Check for duplicate alerts.
+- On a test instance, exercise fallback, a full outage and recovery. Confirm one
+  outage and one recovery event, no inferred cancellation during gaps and no
+  replay after a reload. Check the original automations after upgrading.
+- Record weekly matches and verified counts at non-overlapping boundaries.
+  Report sample size and missing coverage alongside any percentage. The rolling
+  store cannot reconstruct older weeks.
+- Check mobile and desktop layouts in a real dashboard, including keyboard
+  navigation and the editor. Record failures and retest fixes before tagging.

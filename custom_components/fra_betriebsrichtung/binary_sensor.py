@@ -10,6 +10,7 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
     BinarySensorEntityDescription,
 )
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -114,6 +115,16 @@ def _aircraft_noise_warning_attrs(
 
 
 BINARY_SENSORS: tuple[FraBinarySensorEntityDescription, ...] = (
+    FraBinarySensorEntityDescription(
+        key="fallback",
+        translation_key="fallback",
+        icon="mdi:weather-windy",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        available_fn=lambda data: data is not None,
+        is_on_fn=lambda data, config: data.fallback_used,
+        attrs_fn=lambda data, config: {},
+    ),
     FraBinarySensorEntityDescription(
         key="aircraft_noise",
         translation_key="aircraft_noise",

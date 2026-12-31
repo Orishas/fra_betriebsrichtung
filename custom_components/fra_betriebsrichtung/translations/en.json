@@ -7,11 +7,13 @@
         "description": "Choose which operating direction usually causes aircraft noise at your location and how early you want to be warned.",
         "data": {
           "noise_direction": "Noise-generating operating direction",
-          "warning_minutes": "Warning time"
+          "warning_minutes": "Warning time",
+          "extra_warnings": "Extra noise alerts (minutes)"
         },
         "data_description": {
           "noise_direction": "Select the operating direction that usually produces aircraft noise where you live.",
-          "warning_minutes": "Minutes before the start of a forecast noise window."
+          "warning_minutes": "Minutes before the start of a forecast noise window.",
+          "extra_warnings": "Extra events only. The main window controls the binary sensor and quiet alerts."
         }
       }
     },
@@ -26,11 +28,13 @@
         "description": "Change which operating direction usually causes aircraft noise at your location and how early you want to be warned.",
         "data": {
           "noise_direction": "Noise-generating operating direction",
-          "warning_minutes": "Warning time"
+          "warning_minutes": "Warning time",
+          "extra_warnings": "Extra noise alerts (minutes)"
         },
         "data_description": {
           "noise_direction": "Select the operating direction that usually produces aircraft noise where you live.",
-          "warning_minutes": "Minutes before the start of a forecast noise window."
+          "warning_minutes": "Minutes before the start of a forecast noise window.",
+          "extra_warnings": "Extra events only. The main window controls the binary sensor and quiet alerts."
         }
       }
     }
@@ -53,6 +57,33 @@
       },
       "next_aircraft_noise": {
         "name": "Next aircraft noise"
+      },
+      "next_change": {
+        "name": "Next direction change"
+      },
+      "next_quiet": {
+        "name": "Next quiet period"
+      },
+      "noise_today": {
+        "name": "Confirmed noise today"
+      },
+      "noise_forecast_today": {
+        "name": "Remaining noise forecast today"
+      },
+      "noise_yesterday": {
+        "name": "Noise yesterday"
+      },
+      "noise_last_7_days": {
+        "name": "Noise in the last 7 days"
+      },
+      "current_duration": {
+        "name": "Current direction duration"
+      },
+      "data_source": {
+        "name": "Data source"
+      },
+      "last_success": {
+        "name": "Last successful update"
       }
     },
     "binary_sensor": {
@@ -61,6 +92,9 @@
       },
       "aircraft_noise_warning": {
         "name": "Aircraft noise warning"
+      },
+      "fallback": {
+        "name": "Fallback active"
       }
     }
   },

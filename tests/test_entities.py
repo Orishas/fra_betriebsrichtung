@@ -235,6 +235,8 @@ def test_diagnostics_uses_sanitized_data_only() -> None:
     assert diagnostics["options"]["warning_minutes"] == 60
     assert diagnostics["data"]["forecast_slots"][0]["date"] == "2026-04-22"
     assert diagnostics["data"]["errors"] == []
+    assert diagnostics["options"]["extra_warnings"] == []
+    assert diagnostics["data"]["verified_samples"] == 0
 
 
 def test_current_direction_sensor_omits_pruned_attributes(monkeypatch) -> None:
@@ -360,7 +362,8 @@ def test_direction_changed_event_fires_once_for_real_change(monkeypatch) -> None
     events.update(initial, data, EARLY_NOW)
     events.update(data, data, EARLY_NOW)
 
-    assert len(bus.events) == 2
+    assert len(bus.events) == 3
+    assert bus.events[2][0].endswith("quiet_warning")
     event_type, event_data = bus.events[0]
     assert bus.events[1] == (EVENT_NOISE_STARTED, event_data)
     assert event_type == EVENT_DIRECTION_CHANGED
@@ -631,3 +634,83 @@ def test_forecast_event_ignores_expiry_but_reports_new_gaps():
     assert calls[-1][1]["first_changed_slot"] == first.as_dict()
     events.update(only_second, data, MIDDAY_NOW)
     assert calls[-1][1]["change_type"] == "added"
+
+
+def test_equivalent_segments_and_shifted_forecasts():
+    events, calls = _tracker()
+    first, _ = _slots()
+    data = replace(_data(), forecast_slots=(first,))
+    split = replace(
+        data,
+        forecast_slots=(
+            replace(first, end="10:00", end_iso="2026-04-22T10:00:00+02:00"),
+            replace(first, start="10:00", start_iso="2026-04-22T10:00:00+02:00"),
+        ),
+    )
+    events.update(None, data, EARLY_NOW)
+    events.update(data, split, EARLY_NOW)
+    assert not calls
+    later = replace(_slots()[1], direction=first.direction)
+    events.update(split, replace(data, forecast_slots=(later,)), EARLY_NOW)
+    assert calls[0][1]["change_type"] == "timing"
+    assert calls[0][1]["shift_minutes"] == 480
+
+
+def test_retract_only_announced_warnings_with_positive_evidence():
+    tracker, calls = _tracker()
+    data = _data()
+    tracker.update(None, data, EARLY_NOW.replace(hour=4))
+    tracker.check_warning(data, EARLY_NOW)
+    empty = replace(data, forecast_slots=())
+    tracker.update(data, empty, EARLY_NOW)
+    assert not any(name.endswith("cancelled") for name, _ in calls)
+    changed = replace(_slots()[0], direction=DIRECTION_BR25)
+    tracker.update(empty, replace(data, forecast_slots=(changed,)), EARLY_NOW)
+    assert calls[-1][0].endswith("noise_warning_cancelled")
+
+
+def test_announced_warning_shift_and_quiet():
+    tracker, calls = _tracker()
+    data = _data()
+    tracker.update(None, data, EARLY_NOW.replace(hour=4))
+    tracker.check_warning(data, EARLY_NOW)
+    moved = replace(_slots()[1], direction=DIRECTION_BR07)
+    revised = replace(
+        data, forecast_slots=(replace(_slots()[0], direction=DIRECTION_BR25), moved)
+    )
+    tracker.update(data, revised, EARLY_NOW)
+    assert calls[-1][0].endswith("noise_rescheduled")
+    assert calls[-1][1]["shift_minutes"] == 480
+    tracker.check_warning(
+        replace(data, current_direction=DIRECTION_BR07), AFTERNOON_NOW
+    )
+    assert calls[-1][0].endswith("quiet_warning")
+
+
+def test_partial_history_keeps_missing_hours_unknown():
+    from custom_components.fra_betriebsrichtung.history import Observation
+    from custom_components.fra_betriebsrichtung.metrics import exposure
+
+    data = _data()
+    assert exposure(data, MIDDAY_NOW, DIRECTION_BR07, "noise_today")[0] is None
+    data = replace(
+        data,
+        observed_periods=(
+            Observation(MIDDAY_NOW.replace(hour=8), MIDDAY_NOW, DIRECTION_BR07),
+        ),
+    )
+    hours, attrs = exposure(data, MIDDAY_NOW, DIRECTION_BR07, "noise_today")
+    assert hours == 4 and not attrs["complete"] and attrs["covered_minutes"] == 240
+
+
+def test_multiple_explicit_alerts_do_not_repeat():
+    calls = []
+    bus = SimpleNamespace(
+        async_fire=lambda name, payload: calls.append(payload["warning_minutes"])
+    )
+    tracker = FraEvents(SimpleNamespace(bus=bus), DIRECTION_BR07, 60, (15, 120, 60))
+    data = _data()
+    tracker.update(None, data, EARLY_NOW.replace(hour=3))
+    for h, m in [(4, 0), (4, 1), (5, 0), (5, 1), (5, 45), (5, 46)]:
+        tracker.check_warning(data, EARLY_NOW.replace(hour=h, minute=m))
+    assert calls == [120, 60, 15]
