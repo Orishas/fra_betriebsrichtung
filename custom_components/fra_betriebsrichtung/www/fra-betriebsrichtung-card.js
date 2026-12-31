@@ -28,9 +28,11 @@ const TRANSLATIONS = {
     title: "FRA operating direction",
     noiseActive: "Aircraft noise",
     quiet: "Quiet",
+    unknown: "Unknown",
+    mixedFrom: "Change expected",
     since: "since",
-    quietFrom: "Quiet expected from",
-    noiseFrom: "Aircraft noise expected from",
+    quietFrom: "Quiet expected",
+    noiseFrom: "Aircraft noise expected",
     noChange: "No change forecast",
     noForecast: "no forecast",
     change: "change",
@@ -39,7 +41,7 @@ const TRANSLATIONS = {
     legendQuiet: "quiet",
     legendMixed: "change",
     legendGap: "no forecast",
-    unavailable: "No FRA Betriebsrichtung data available.",
+    unavailable: "No forecast available. Check the forecast sensor.",
     missing: "Entity {entity} not found.",
     stale: "Data may be outdated",
     source: "Source",
@@ -49,9 +51,11 @@ const TRANSLATIONS = {
     title: "FRA Betriebsrichtung",
     noiseActive: "Fluglärm",
     quiet: "Ruhig",
+    unknown: "Unbekannt",
+    mixedFrom: "Wechsel erwartet",
     since: "seit",
-    quietFrom: "Ruhe voraussichtlich ab",
-    noiseFrom: "Fluglärm voraussichtlich ab",
+    quietFrom: "Ruhe erwartet",
+    noiseFrom: "Fluglärm erwartet",
     noChange: "Kein Wechsel in Sicht",
     noForecast: "keine Prognose",
     change: "Wechsel",
@@ -60,247 +64,143 @@ const TRANSLATIONS = {
     legendQuiet: "ruhig",
     legendMixed: "Wechsel",
     legendGap: "keine Prognose",
-    unavailable: "Keine Daten der FRA Betriebsrichtung verfügbar.",
+    unavailable: "Keine Prognose verfügbar. Prüfe den Prognosesensor.",
     missing: "Entität {entity} nicht gefunden.",
     stale: "Daten möglicherweise veraltet",
     source: "Quelle",
-    setup: "Integration FRA Betriebsrichtung einrichten, um diese Karte zu nutzen.",
+    setup:
+      "Integration FRA Betriebsrichtung einrichten, um diese Karte zu nutzen.",
   },
 };
 
 const STYLES = `
   :host {
-    --fra-noise: var(--fra-noise-color, var(--error-color, #db4437));
-    --fra-quiet: var(--fra-quiet-color, var(--success-color, #43a047));
-    --fra-mixed: var(--fra-mixed-color, var(--warning-color, #ffa600));
-    --fra-track: var(--fra-track-color, var(--divider-color, #e0e0e0));
+    display: block;
+    container-type: inline-size;
+    --fra-noise: var(--fra-noise-color, #c24a34);
+    --fra-quiet: var(--fra-quiet-color, #087c71);
+    --fra-mixed: var(--fra-mixed-color, #97610b);
+    --fra-track: var(--fra-track-color, var(--divider-color, #dbe0e6));
+    --fra-ink: var(--primary-text-color, #18212a);
+    --fra-paper: var(--card-background-color, white);
+    --fra-muted: color-mix(in srgb, var(--fra-ink) 78%, var(--fra-paper));
+    --fra-day: 6.5em;
+    --fra-step: 4px;
   }
   ha-card {
-    padding: 12px 16px 14px;
-    overflow: hidden;
+    display: block;
+    position: relative;
+    padding: calc(4 * var(--fra-step));
+    color: var(--fra-ink);
+    font-size: 13px;
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
   }
-  .header {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 10px;
-  }
-  .header ha-icon {
-    color: var(--secondary-text-color);
-    --mdc-icon-size: 20px;
-  }
-  .header .name {
-    font-size: 16px;
-    font-weight: 500;
-    color: var(--primary-text-color);
-  }
-  .badge {
-    margin-left: auto;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    font-size: 12px;
-    padding: 3px 9px;
-    border-radius: 12px;
-    white-space: nowrap;
-  }
-  .badge ha-icon {
-    --mdc-icon-size: 15px;
-  }
-  .badge.noise {
-    color: var(--fra-noise);
-    background: color-mix(in srgb, var(--fra-noise) 14%, transparent);
-  }
-  .badge.quiet {
-    color: var(--fra-quiet);
-    background: color-mix(in srgb, var(--fra-quiet) 14%, transparent);
-  }
-  .hero {
-    display: flex;
-    align-items: flex-end;
-    gap: 16px;
-    margin-bottom: 14px;
+  button {
+    appearance: none;
+    border: 0;
+    background: none;
+    color: inherit;
+    padding: 0;
+    text-align: inherit;
+    font: inherit;
     cursor: pointer;
   }
-  .hero .state {
+  button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+  .header, .state, .badge, .legend, .legend span, .row, .scale, .track {
     display: flex;
     align-items: center;
-    gap: 8px;
-    font-size: 22px;
-    font-weight: 500;
-    line-height: 1.15;
-    color: var(--primary-text-color);
   }
-  .dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    flex: none;
+  .header { gap: 8px; margin-bottom: 16px; }
+  .header ha-icon { --mdc-icon-size: 20px; }
+  .name { font-size: 16px; font-weight: 600; min-height: 28px; }
+  button.name:hover, .hero:hover .state { text-decoration: underline; text-underline-offset: 4px; }
+  .badge { margin-left: auto; gap: 6px; }
+  .hero {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+    align-items: start;
+    gap: 12px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--fra-track);
+    margin-bottom: 14px;
   }
-  .dot.noise { background: var(--fra-noise); }
-  .dot.quiet { background: var(--fra-quiet); }
-  .hero .sub {
-    font-size: 13px;
-    color: var(--secondary-text-color);
-    margin-top: 4px;
+  .state, .value { font-size: 24px; font-weight: 600; letter-spacing: -.025em; line-height: 1.2; }
+  .state { gap: 8px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .next { text-align: right; display: grid; }
+  .sub { display: block; }
+  .sub, .rel, .label, .legend, .footer, .empty, .tooltip .kind, .day, .scale {
+    color: var(--fra-muted);
   }
-  .next {
-    margin-left: auto;
-    text-align: right;
-    min-width: 0;
-  }
-  .next .label {
-    font-size: 11px;
-    color: var(--secondary-text-color);
-  }
-  .next .value {
-    font-size: 15px;
-    font-weight: 500;
-    color: var(--primary-text-color);
-    margin-top: 2px;
-    white-space: nowrap;
-  }
-  .next .rel {
-    font-size: 12px;
-    color: var(--secondary-text-color);
-  }
-  .scale {
-    display: flex;
-    font-size: 11px;
-    color: var(--secondary-text-color);
-    margin-bottom: 5px;
-  }
-  .rows {
-    position: relative;
-  }
-  .row {
-    display: flex;
-    align-items: center;
-    margin-bottom: 4px;
-  }
-  .row:last-child {
-    margin-bottom: 0;
-  }
-  .row .day {
-    flex: 0 0 62px;
-    font-size: 12px;
-    color: var(--secondary-text-color);
-    white-space: nowrap;
-  }
-  .row.today .day {
-    color: var(--primary-text-color);
-    font-weight: 500;
-  }
+  .sub, .rel { margin-top: 4px; }
+  .scale, .day, .footer, .legend { font-size: 12px; }
+  .scale { margin-bottom: 6px; }
+  .scale span { min-width: 0; overflow: hidden; white-space: nowrap; }
+  .day, .inset { flex: 0 0 var(--fra-day); }
+  .today .day { font-weight: 700; color: var(--fra-ink); }
+  .row + .row { margin-top: 6px; }
   .track {
     position: relative;
-    flex: 1 1 auto;
-    display: flex;
-    height: 18px;
-    border-radius: 4px;
+    flex: 1;
+    min-width: 0;
+    touch-action: pan-y pinch-zoom;
+    height: 24px;
+    border-radius: 6px;
     overflow: hidden;
-    background: var(--fra-track);
-    min-width: 0;
   }
-  .track.bar {
-    height: 22px;
-    border-radius: 5px;
-  }
+  .track.bar { height: 32px; }
   .seg {
+    height: 100%;
     min-width: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 11px;
     overflow: hidden;
     white-space: nowrap;
+    color: white;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: center;
   }
-  .seg.noise {
-    background: color-mix(in srgb, var(--fra-noise) 22%, transparent);
-    color: var(--fra-noise);
-  }
-  .seg.quiet {
-    background: color-mix(in srgb, var(--fra-quiet) 22%, transparent);
-    color: var(--fra-quiet);
-  }
-  .seg.mixed {
-    background: color-mix(in srgb, var(--fra-mixed) 26%, transparent);
-    color: var(--fra-mixed);
-  }
-  .seg.gap {
-    background: var(--card-background-color, transparent);
-    border: 1px dashed var(--fra-track);
-    box-sizing: border-box;
-  }
-  .seg.past {
-    opacity: 0.45;
-  }
+  .seg:focus-visible, .seg:hover { outline: 2px solid white; outline-offset: -3px; box-shadow: inset 0 0 0 1px var(--fra-ink); }
+  .noise { background: repeating-linear-gradient(120deg, transparent 0 5px, #0002 5px 7px), var(--fra-noise); }
+  .quiet { background: var(--fra-quiet); }
+  .mixed { background: radial-gradient(#0005 1px, transparent 1.5px) 0 0 / 5px 5px, var(--fra-mixed); }
+  .gap { border: 1px dashed var(--fra-muted); background: var(--fra-track); box-sizing: border-box; }
+  .badge { background: none; }
+  .past { filter: saturate(.35); }
   .now {
     position: absolute;
-    top: -2px;
-    bottom: -2px;
+    inset-block: 0;
     width: 2px;
-    background: var(--primary-text-color);
-    z-index: 2;
+    background: var(--fra-ink);
+    box-shadow: 0 0 0 2px var(--fra-paper);
     pointer-events: none;
   }
-  .legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    margin-top: 10px;
-    font-size: 11px;
-    color: var(--secondary-text-color);
-  }
-  .legend span {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-  }
-  .legend i {
-    width: 9px;
-    height: 9px;
-    border-radius: 2px;
-    display: inline-block;
-  }
-  .legend i.noise { background: color-mix(in srgb, var(--fra-noise) 40%, transparent); }
-  .legend i.quiet { background: color-mix(in srgb, var(--fra-quiet) 40%, transparent); }
-  .legend i.mixed { background: color-mix(in srgb, var(--fra-mixed) 45%, transparent); }
-  .legend i.gap { border: 1px dashed var(--fra-track); box-sizing: border-box; }
-  .footer {
-    margin-top: 10px;
-    font-size: 11px;
-    color: var(--secondary-text-color);
-  }
-  .footer.stale {
-    color: var(--fra-mixed);
-  }
+  .legend { flex-wrap: wrap; gap: 6px 12px; margin-top: 14px; }
+  .legend span { gap: 5px; }
+  .legend i { width: 14px; height: 12px; border-radius: 3px; }
+  .footer { margin-top: 12px; }
+  .stale { font-weight: 600; color: var(--fra-ink); }
   .tooltip {
     position: absolute;
     z-index: 5;
-    pointer-events: none;
-    background: var(--card-background-color, #fff);
-    border: 1px solid var(--divider-color, #e0e0e0);
-    border-radius: 6px;
-    padding: 6px 9px;
-    font-size: 12px;
-    line-height: 1.35;
-    color: var(--primary-text-color);
-    box-shadow: var(--ha-card-box-shadow, 0 2px 6px rgba(0, 0, 0, 0.2));
-    white-space: nowrap;
+    background: var(--fra-paper);
+    border: 1px solid var(--fra-track);
+    border-radius: 8px;
+    padding: 8px 12px;
+    box-shadow: 0 4px 12px #0002;
+    width: max-content;
+    max-width: calc(100% - 44px);
     transform: translate(-50%, -100%);
-    opacity: 0;
-    transition: opacity 90ms linear;
+    visibility: hidden;
   }
-  .tooltip.visible {
-    opacity: 1;
-  }
-  .tooltip .kind {
-    color: var(--secondary-text-color);
-  }
-  .empty {
-    font-size: 13px;
-    color: var(--secondary-text-color);
-    padding: 4px 0;
+  .tooltip.visible { visibility: visible; }
+  @container (max-width: 325px) {
+    .hero { grid-template-columns: 1fr; }
+    .next { text-align: left; }
+    .day, .inset { --fra-day: 5.75em; }
+    .header { flex-wrap: wrap; }
   }
 `;
 
@@ -360,6 +260,14 @@ function formatDuration(minutes) {
   return restHours ? `${days} d ${restHours} h` : `${days} d`;
 }
 
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
 function directionParts(direction) {
   return String(direction || "")
     .split("/")
@@ -369,6 +277,12 @@ function directionParts(direction) {
 
 function classifyDirection(direction, noiseDirection) {
   const parts = directionParts(direction);
+  if (
+    !parts.length ||
+    parts.some((part) => !["BR 07", "BR 25"].includes(part))
+  ) {
+    return "gap";
+  }
   if (parts.length > 1) {
     return "mixed";
   }
@@ -444,7 +358,8 @@ class FraBetriebsrichtungCard extends HTMLElement {
     if (this._config.show_hero) {
       size += 1;
     }
-    size += this._config.layout === "days" ? Math.ceil(this._config.days / 2) : 1;
+    size +=
+      this._config.layout === "days" ? Math.ceil(this._config.days / 2) : 1;
     return size;
   }
 
@@ -465,7 +380,10 @@ class FraBetriebsrichtungCard extends HTMLElement {
       return;
     }
     const entities = this._entities();
-    const parts = [Math.floor(Date.now() / MINUTE_MS)];
+    const parts = [
+      Math.floor(Date.now() / MINUTE_MS),
+      JSON.stringify(this._hass.locale),
+    ];
     for (const entityId of Object.values(entities)) {
       const state = entityId && this._hass.states[entityId];
       parts.push(entityId || "-", state ? state.last_updated : "-");
@@ -486,18 +404,21 @@ class FraBetriebsrichtungCard extends HTMLElement {
         hass,
         config.forecast_entity || "sensor.fra_betriebsrichtung_forecast",
         (state, entityId) =>
-          entityId.startsWith("sensor.") && Array.isArray(state.attributes.slots),
+          entityId.startsWith("sensor.") &&
+          Array.isArray(state.attributes.slots),
       ),
       current: findEntity(
         hass,
-        config.direction_entity || "sensor.fra_betriebsrichtung_current_direction",
+        config.direction_entity ||
+          "sensor.fra_betriebsrichtung_current_direction",
         (state, entityId) =>
           entityId.startsWith("sensor.") &&
           state.attributes.current_since_start !== undefined,
       ),
       noise: findEntity(
         hass,
-        config.noise_entity || "binary_sensor.fra_betriebsrichtung_aircraft_noise",
+        config.noise_entity ||
+          "binary_sensor.fra_betriebsrichtung_aircraft_noise",
         (state, entityId) =>
           entityId.startsWith("binary_sensor.") &&
           state.attributes.noise_direction !== undefined &&
@@ -507,7 +428,10 @@ class FraBetriebsrichtungCard extends HTMLElement {
   }
 
   _noiseDirection(entities) {
-    if (this._config.noise_direction && this._config.noise_direction !== "auto") {
+    if (
+      this._config.noise_direction &&
+      this._config.noise_direction !== "auto"
+    ) {
       return this._config.noise_direction;
     }
     const noiseState = entities.noise && this._hass.states[entities.noise];
@@ -524,8 +448,12 @@ class FraBetriebsrichtungCard extends HTMLElement {
     const current = entities.current && hass.states[entities.current];
     const intervals = [];
 
-    const slots = (forecast && forecast.attributes.slots) || [];
-    for (const slot of slots) {
+    const slots =
+      forecast && !["unavailable", "unknown"].includes(forecast.state)
+        ? forecast.attributes.slots
+        : [];
+    for (const slot of Array.isArray(slots) ? slots : []) {
+      if (!slot) continue;
       const start = parseDate(slot.start);
       const end = parseDate(slot.end);
       if (!start || !end || end <= start) {
@@ -542,10 +470,17 @@ class FraBetriebsrichtungCard extends HTMLElement {
     }
     intervals.sort((a, b) => a.start - b.start);
 
-    if (this._config.include_current && current && current.state) {
-      const currentStart = parseDate(current.attributes.current_since_start) || now;
+    if (
+      this._config.include_current &&
+      current &&
+      classifyDirection(current.state, noiseDirection) !== "gap"
+    ) {
+      const currentStart =
+        parseDate(current.attributes.current_since_start) || now;
       const firstStart = intervals.length ? intervals[0].start : now;
-      const start = new Date(Math.min(currentStart.getTime(), firstStart.getTime()));
+      const start = new Date(
+        Math.min(currentStart.getTime(), firstStart.getTime()),
+      );
       if (start < firstStart) {
         intervals.unshift({
           start,
@@ -591,12 +526,23 @@ class FraBetriebsrichtungCard extends HTMLElement {
   _slice(timeline, rangeStart, rangeEnd, now) {
     const span = rangeEnd - rangeStart;
     const segments = [];
+    let cursor = rangeStart;
     for (const interval of timeline) {
-      const start = Math.max(interval.start.getTime(), rangeStart);
+      const start = Math.max(cursor, interval.start.getTime());
       const end = Math.min(interval.end.getTime(), rangeEnd);
       if (end <= start) {
         continue;
       }
+      if (start > cursor) {
+        segments.push({
+          interval: { kind: "gap" },
+          start: cursor,
+          end: start,
+          width: ((start - cursor) / span) * 100,
+          past: start <= now,
+        });
+      }
+      cursor = end;
       const cuts = [start];
       if (now > start && now < end) {
         cuts.push(now);
@@ -612,6 +558,15 @@ class FraBetriebsrichtungCard extends HTMLElement {
         });
       }
     }
+    if (cursor < rangeEnd) {
+      segments.push({
+        interval: { kind: "gap" },
+        start: cursor,
+        end: rangeEnd,
+        width: ((rangeEnd - cursor) / span) * 100,
+        past: rangeEnd <= now,
+      });
+    }
     return segments;
   }
 
@@ -625,11 +580,16 @@ class FraBetriebsrichtungCard extends HTMLElement {
       showLabel && segment.width >= 14 && interval.kind !== "gap"
         ? directionParts(interval.direction).join(" / ")
         : "";
-    return `<div class="${classes.join(" ")}" style="flex: 0 0 ${segment.width.toFixed(
+    const description = this._segmentDescription({
+      ...interval,
+      start: segment.start,
+      end: segment.end,
+    });
+    return `<button type="button" aria-label="${escapeHtml(description)}" class="${classes.join(" ")}" style="flex: 0 0 ${segment.width.toFixed(
       3,
     )}%;" data-start="${segment.start}" data-end="${segment.end}" data-kind="${
       interval.kind
-    }" data-direction="${interval.direction || ""}">${label}</div>`;
+    }" data-direction="${escapeHtml(interval.direction || "")}">${escapeHtml(label)}</button>`;
   }
 
   _nowMarker(rangeStart, rangeEnd, now) {
@@ -675,7 +635,7 @@ class FraBetriebsrichtungCard extends HTMLElement {
 
     return `
       <div class="scale">
-        <span style="flex: 0 0 62px;"></span>
+        <span class="inset"></span>
         ${scale}
       </div>
       <div class="rows">${rows.join("")}</div>
@@ -691,16 +651,16 @@ class FraBetriebsrichtungCard extends HTMLElement {
       : rangeStart + DAY_MS;
     const rangeEnd = Math.min(lastEnd, rangeStart + this._config.days * DAY_MS);
     const segments = this._slice(timeline, rangeStart, rangeEnd, now);
-    const dayCount = Math.max(1, Math.round((rangeEnd - rangeStart) / DAY_MS));
+    const dayCount = Math.max(1, Math.ceil((rangeEnd - rangeStart) / DAY_MS));
     const ticks = [];
     for (let index = 0; index < dayCount; index += 1) {
       const dayStart = rangeStart + index * DAY_MS;
-      const width = (Math.min(dayStart + DAY_MS, rangeEnd) - dayStart) / (rangeEnd - rangeStart);
+      const width =
+        (Math.min(dayStart + DAY_MS, rangeEnd) - dayStart) /
+        (rangeEnd - rangeStart);
+      if (width < 0.08) break;
       ticks.push(
-        `<span style="flex: 0 0 ${(width * 100).toFixed(3)}%;">${formatDay(
-          hass,
-          new Date(dayStart),
-        )}</span>`,
+        `<span style="flex: 0 0 ${(width * 100).toFixed(3)}%;">${dayCount > 5 ? new Date(dayStart).getDate() : formatDay(hass, new Date(dayStart))}</span>`,
       );
     }
     return `
@@ -721,62 +681,72 @@ class FraBetriebsrichtungCard extends HTMLElement {
       return "";
     }
     const kind = classifyDirection(current.state, noiseDirection);
-    const label = current.attributes.label || current.state;
+    const label =
+      kind === "gap"
+        ? localize(hass, "unknown")
+        : current.attributes.label || current.state;
     const minutes = current.attributes.current_duration_minutes;
-    const sub =
-      minutes === undefined
-        ? ""
-        : `${kind === "noise" ? localize(hass, "noiseActive") : localize(hass, "quiet")} ${localize(
-            hass,
-            "since",
-          )} ${formatDuration(minutes)}`;
+    const status = localize(
+      hass,
+      kind === "noise" ? "noiseActive" : kind === "mixed" ? "change" : "quiet",
+    );
+    const duration = Number.isFinite(minutes)
+      ? ` ${localize(hass, "since")} ${formatDuration(minutes)}`
+      : "";
+    const sub = kind === "gap" ? "" : status + duration;
 
     const change = this._nextChange(timeline, now);
-    let next = `<div class="label">${localize(hass, "noChange")}</div>`;
+    let next = `<span class="label">${localize(hass, timeline.some((item) => item.end > now && item.kind !== "gap") ? "noChange" : "noForecast")}</span>`;
     if (change) {
       const target = change.interval;
       const heading =
-        target.kind === "noise"
-          ? localize(hass, "noiseFrom")
-          : localize(hass, "quietFrom");
-      const relative = formatDuration((target.start.getTime() - now) / MINUTE_MS);
+        target.kind === "mixed"
+          ? localize(hass, "mixedFrom")
+          : target.kind === "noise"
+            ? localize(hass, "noiseFrom")
+            : localize(hass, "quietFrom");
+      const relative = formatDuration(
+        (target.start.getTime() - now) / MINUTE_MS,
+      );
       next = `
-        <div class="label">${heading}</div>
-        <div class="value">${formatDay(hass, target.start)}, ${formatTime(
-          hass,
-          target.start,
-        )}</div>
-        <div class="rel">${relative}</div>
+        <span class="value">${formatTime(hass, target.start)}</span>
+        <span class="label">${heading}</span>
+        <span class="rel">${formatDay(hass, target.start)} · in ${relative}</span>
       `;
     }
 
     return `
-      <div class="hero" data-entity="${entities.current}">
-        <div>
-          <div class="state"><span class="dot ${kind}"></span>${label}</div>
-          ${sub ? `<div class="sub">${sub}</div>` : ""}
-        </div>
-        <div class="next">${next}</div>
-      </div>
+      <button type="button" class="hero">
+        <span>
+          <span class="state"><span class="dot ${kind}"></span>${escapeHtml(label)}</span>
+          ${sub ? `<span class="sub">${sub}</span>` : ""}
+        </span>
+        <span class="next">${next}</span>
+      </button>
     `;
   }
 
   _headerHtml(entities, noiseDirection) {
     const hass = this._hass;
     const current = entities.current && hass.states[entities.current];
-    const kind = current ? classifyDirection(current.state, noiseDirection) : "quiet";
+    const kind = current
+      ? classifyDirection(current.state, noiseDirection)
+      : "quiet";
     const badge =
-      this._config.show_hero || !current
+      this._config.show_hero || !current || kind === "gap"
         ? ""
         : `<span class="badge ${kind}"><ha-icon icon="${
             kind === "noise" ? "mdi:volume-high" : "mdi:volume-off"
           }"></ha-icon>${
-            kind === "noise" ? localize(hass, "noiseActive") : localize(hass, "quiet")
+            kind === "noise"
+              ? localize(hass, "noiseActive")
+              : localize(hass, "quiet")
           }</span>`;
+    const title = escapeHtml(this._config.title || localize(hass, "title"));
     return `
       <div class="header">
-        <ha-icon icon="${this._config.icon || "mdi:airplane-takeoff"}"></ha-icon>
-        <span class="name">${this._config.title || localize(hass, "title")}</span>
+        <ha-icon icon="${escapeHtml(this._config.icon || "mdi:airplane-takeoff")}"></ha-icon>
+        ${entities.forecast ? `<button type="button" class="name">${title}</button>` : `<span class="name">${title}</span>`}
         ${badge}
       </div>
     `;
@@ -816,7 +786,7 @@ class FraBetriebsrichtungCard extends HTMLElement {
     }
     return `<div class="footer${stale ? " stale" : ""}">${
       stale ? `${localize(hass, "stale")} · ` : ""
-    }${parts.join(" · ")}</div>`;
+    }${parts.map(escapeHtml).join(" · ")}</div>`;
   }
 
   _render(entities) {
@@ -837,12 +807,19 @@ class FraBetriebsrichtungCard extends HTMLElement {
 
     const noiseDirection = this._noiseDirection(resolved);
     const timeline = this._timeline(resolved, noiseDirection, new Date(now));
-    const body = timeline.length
+    const hasForecast = timeline.some(
+      (item) => !item.current && item.end > now && item.kind !== "gap",
+    );
+    const body = hasForecast
       ? this._config.layout === "days"
         ? this._daysHtml(timeline, now)
         : this._compactHtml(timeline, now)
       : `<div class="empty">${localize(hass, "unavailable")}</div>`;
 
+    const focused = this.shadowRoot.activeElement;
+    const focusIndex = focused
+      ? [...this.shadowRoot.querySelectorAll("button")].indexOf(focused)
+      : -1;
     this.shadowRoot.innerHTML = `
       <style>${STYLES}</style>
       <ha-card>
@@ -853,12 +830,16 @@ class FraBetriebsrichtungCard extends HTMLElement {
             : ""
         }
         ${body}
-        ${this._config.show_legend && timeline.length ? this._legendHtml() : ""}
+        ${this._config.show_legend && hasForecast ? this._legendHtml() : ""}
         ${this._config.show_footer ? this._footerHtml(resolved) : ""}
         <div class="tooltip"></div>
       </ha-card>
     `;
     this._attachHandlers(resolved);
+    if (focusIndex >= 0)
+      this.shadowRoot
+        .querySelectorAll("button")
+        [focusIndex]?.focus({ preventScroll: true });
   }
 
   _attachHandlers(entities) {
@@ -880,15 +861,21 @@ class FraBetriebsrichtungCard extends HTMLElement {
       if (!segment || !tooltip) {
         return;
       }
-      tooltip.innerHTML = this._tooltipHtml(segment);
+      tooltip.textContent = this._segmentDescription(segment.dataset);
       const cardRect = root.querySelector("ha-card").getBoundingClientRect();
       const rect = segment.getBoundingClientRect();
+      const inset = tooltip.offsetWidth / 2 + 6;
       const left = Math.min(
-        Math.max(rect.left + rect.width / 2 - cardRect.left, 60),
-        cardRect.width - 60,
+        Math.max(rect.left + rect.width / 2 - cardRect.left, inset),
+        cardRect.width - inset,
       );
       tooltip.style.left = `${left}px`;
-      tooltip.style.top = `${rect.top - cardRect.top - 6}px`;
+      const y = rect.top - cardRect.top;
+      const below = y < tooltip.offsetHeight + 4;
+      tooltip.style.transform = below
+        ? "translateX(-50%)"
+        : "translate(-50%, -100%)";
+      tooltip.style.top = `${below ? y + rect.height : y}px`;
       tooltip.classList.add("visible");
     };
     const hideTooltip = () => {
@@ -897,22 +884,41 @@ class FraBetriebsrichtungCard extends HTMLElement {
       }
     };
 
+    const card = root.querySelector("ha-card");
+    card?.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") hideTooltip();
+    });
+    tooltip?.addEventListener("pointerleave", (event) => {
+      if (!event.relatedTarget?.closest?.(".seg")) hideTooltip();
+    });
     root.querySelectorAll(".track").forEach((track) => {
+      track.addEventListener("focusin", showTooltip);
+      track.addEventListener("focusout", hideTooltip);
+      track.addEventListener("keydown", (event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        const buttons = [...track.querySelectorAll(".seg")];
+        const delta = event.key === "ArrowLeft" ? -1 : 1;
+        buttons[buttons.indexOf(event.target) + delta]?.focus();
+      });
       track.addEventListener("pointerover", showTooltip);
-      track.addEventListener("pointerleave", hideTooltip);
-      track.addEventListener("click", (event) => {
-        showTooltip(event);
-        window.setTimeout(hideTooltip, 2500);
+      track.addEventListener("pointerleave", (event) => {
+        if (event.pointerType === "mouse" && event.relatedTarget !== tooltip)
+          hideTooltip();
+      });
+      track.addEventListener("click", showTooltip);
+      track.addEventListener("pointermove", (event) => {
+        if (event.pointerType !== "touch") return;
+        const target = root.elementFromPoint(event.clientX, event.clientY);
+        if (track.contains(target)) showTooltip({ target });
       });
     });
   }
 
-  _tooltipHtml(segment) {
+  _segmentDescription({ start, end, kind, direction }) {
     const hass = this._hass;
-    const start = new Date(Number(segment.dataset.start));
-    const end = new Date(Number(segment.dataset.end));
-    const kind = segment.dataset.kind;
-    const direction = segment.dataset.direction;
+    const from = new Date(Number(start));
+    const to = new Date(Number(end));
     const kindLabel =
       kind === "gap"
         ? localize(hass, "legendGap")
@@ -921,11 +927,8 @@ class FraBetriebsrichtungCard extends HTMLElement {
           : kind === "noise"
             ? localize(hass, "legendNoise")
             : localize(hass, "legendQuiet");
-    const heading = direction ? `<b>${direction}</b> · ` : "";
-    return `
-      ${heading}<span class="kind">${kindLabel}</span><br />
-      ${formatDay(hass, start)}, ${formatTime(hass, start)}–${formatTime(hass, end)}
-    `;
+    const heading = direction ? `${direction} · ` : "";
+    return `${heading}${kindLabel} · ${formatDay(hass, from)}, ${formatTime(hass, from)}–${formatTime(hass, to)}`;
   }
 
   _moreInfo(entityId) {
@@ -1019,7 +1022,9 @@ class FraBetriebsrichtungCardEditor extends HTMLElement {
         event.stopPropagation();
         this.dispatchEvent(
           new CustomEvent("config-changed", {
-            detail: { config: { ...event.detail.value, type: this._config.type } },
+            detail: {
+              config: { ...event.detail.value, type: this._config.type },
+            },
             bubbles: true,
             composed: true,
           }),
@@ -1042,7 +1047,9 @@ if (!customElements.get("fra-betriebsrichtung-card")) {
 }
 
 window.customCards = window.customCards || [];
-if (!window.customCards.some((card) => card.type === "fra-betriebsrichtung-card")) {
+if (
+  !window.customCards.some((card) => card.type === "fra-betriebsrichtung-card")
+) {
   window.customCards.push({
     type: "fra-betriebsrichtung-card",
     name: "FRA Betriebsrichtung",

@@ -202,6 +202,11 @@ direction from the integration, and shows:
 - a forecast timeline where segment width follows real slot duration, missing
   forecast slots stay visible as gaps, and a marker shows the current time
 
+Solid segments indicate quiet periods, diagonal stripes indicate noise, dots
+indicate transitions and dashed outlines indicate missing forecasts. Hover,
+tap or slide across the timeline for times. Keyboard users can focus a segment
+with Tab, move along its row with the arrow keys and close details with Escape.
+
 ### Layouts
 
 `days` (default) draws one row per day on a 24-hour scale, which makes "quiet on
