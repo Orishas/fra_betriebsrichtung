@@ -75,8 +75,11 @@ class FraTimeline extends HTMLElement {
     }
 
     const history =
-      current?.attributes.observed_periods ??
-      forecast?.attributes.observed_periods;
+      current?.attributes.observed_periods?.length &&
+      current.state !== "unavailable"
+        ? current.attributes.observed_periods
+        : (forecast?.attributes.observed_periods ??
+          current?.attributes.observed_periods);
     if (this._config.include_current && Array.isArray(history)) {
       for (const period of history) {
         const start = parseDate(period?.start);

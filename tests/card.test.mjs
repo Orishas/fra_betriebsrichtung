@@ -527,6 +527,11 @@ test("completed observations survive the next switch and respect card options", 
   assert.match(html(), /Fluglärm · 4 h/);
   assert.match(html(), /Bestätigt · 4 h/);
   assert.match(html(), /Aus Prognose · 0\smin/);
+  states["sensor.fra_betriebsrichtung_forecast"].attributes.observed_periods =
+    current.attributes.observed_periods;
+  current.state = "unavailable";
+  current.attributes.observed_periods = [];
+  assert.match(html(), /Bestätigt · 4 h/);
   card.setConfig({ include_current: false });
   assert.doesNotMatch(html(), /Fluglärm · 4 h/);
 });

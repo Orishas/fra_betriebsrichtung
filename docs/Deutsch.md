@@ -31,7 +31,7 @@ Du brauchst Home Assistant Core ab 2026.4.0 und eine Internetverbindung.
 4. Stelle die **Vorwarnzeit** ein. Der Standard beträgt 60 Minuten. Möglich
    sind 0 bis 360 Minuten in Fünferschritten. Bei 0 hast du keinen Vorlauf.
 
-Du kannst beide Werte später in den Optionen ändern. Die Integration lässt
+Du kannst die Werte später in den Optionen ändern. Die Integration lässt
 sich einmal einrichten. Für eine manuelle Installation kopiere den ganzen
 Ordner `custom_components/fra_betriebsrichtung` einschließlich `www` in das
 Konfigurationsverzeichnis. Die Datei muss danach unter
@@ -73,6 +73,19 @@ type: custom:fra-betriebsrichtung-card
 - **Fortschritt** — Der Balken erscheint, wenn der Beginn der aktuellen
   Betriebsrichtung bekannt ist und die Prognose bis zum Wechsel durchgehend
   vorliegt. Die Landebahnen sind schematisch dargestellt.
+
+Mit `show_history: true` und `include_current: true` siehst du bei bekannter
+Lärmrichtung den [Wochenverlauf](images/week.png). Er umfasst heute und sechs
+vorherige Kalendertage in der Browser-Zeitzone. Die Prozentzahl zeigt, welcher
+Teil des ganzen Tages bestätigt ist. Ein Strich bedeutet fehlende Messwerte.
+Der Sensor für 168 Stunden verwendet ein gleitendes Zeitfenster.
+
+Mit `show_quality: true` zeigt die Karte, wie oft eine vorhergesagte Richtung
+später bestätigt wurde. Für jede volle UTC-Stunde zählt die erste eindeutige
+Prognose mit 60 bis 120 Minuten Vorlauf. Der Prognosesensor zählt Treffer
+(`matching_samples`) und überprüfbare Stichproben (`verified_samples`) der
+letzten sieben Tage. Fehlende Beobachtungen bleiben außen vor. Die Trefferquote
+sagt nichts über den exakten Wechselzeitpunkt aus.
 
 Ab v0.7.4 speichert die Integration bis zu sieben Tage bestätigter Zeiträume
 lokal in Home Assistant. Sie bleiben nach einem Wechsel und einem Neustart
@@ -157,7 +170,10 @@ eines dieser beiden Events.
 
 Beim Start oder Neuladen löst die erste erfolgreiche Abfrage keine Events aus.
 Eine bereits laufende Vorwarnung wird nicht nachgeholt. Derselbe Startzeitpunkt
-wird während des laufenden Betriebs nur einmal gemeldet. Eine verschobene
+wird je Vorwarnzeit einmal gemeldet. Du kannst zusätzlich zur Hauptwarnzeit
+weitere Zeiten für Fluglärm wählen, etwa 120 und 15 Minuten. Der Binärsensor
+und die Ruhevorwarnung nutzen die Hauptwarnzeit. Werden mehrere Schwellen
+gleichzeitig erreicht, gilt die kürzeste fällige Zeit (`warning_minutes`). Eine verschobene
 Startzeit kann eine neue Warnung auslösen.
 
 Liefert die Ersatzquelle vorübergehend nur eine Prognose, bleibt die letzte

@@ -235,6 +235,8 @@ def test_diagnostics_uses_sanitized_data_only() -> None:
     assert diagnostics["options"]["warning_minutes"] == 60
     assert diagnostics["data"]["forecast_slots"][0]["date"] == "2026-04-22"
     assert diagnostics["data"]["errors"] == []
+    assert diagnostics["options"]["extra_warnings"] == []
+    assert diagnostics["data"]["verified_samples"] == 0
 
 
 def test_current_direction_sensor_omits_pruned_attributes(monkeypatch) -> None:
