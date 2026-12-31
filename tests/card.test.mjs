@@ -297,7 +297,7 @@ test("unavailable forecasts do not reuse old slots", () => {
     { direction: "BR 07", start: atDay(1, 0), end: atDay(2, 0) },
   ]);
   states["sensor.fra_betriebsrichtung_forecast"].state = "unavailable";
-  assert.deepEqual(kinds(render(states)), []);
+  assert.ok(!kinds(render(states)).includes("quiet"));
 });
 
 test("the day grid respects both Frankfurt clock changes", () => {
@@ -399,7 +399,7 @@ test("explicit missing IDs never fall back to a different sensor", () => {
   for (const key of ["direction_entity", "forecast_entity", "noise_entity"]) {
     const html = render(states, { [key]: "sensor.fehlend" });
     assert.match(html, /sensor\.fehlend nicht gefunden/);
-    if (key === "forecast_entity") assert.deepEqual(kinds(html), []);
+    if (key === "forecast_entity") assert.ok(!kinds(html).includes("quiet"));
     if (key === "noise_entity")
       assert.doesNotMatch(html, /class="sub">Fluglärm/);
   }
@@ -540,4 +540,16 @@ test("no countdown across a future forecast gap", () => {
   );
   assert.match(html, /Prognose mit Lücken/);
   assert.doesNotMatch(html, /class="remaining"/);
+});
+
+test("today's history remains accessible without future slots", () => {
+  const states = forecastStates([]);
+  const cur = states["sensor.fra_betriebsrichtung_current_direction"];
+  cur.attributes.observed_periods = [
+    { start: hoursFromNow(-3), end: hoursFromNow(-1), direction: "BR 25" },
+  ];
+  const html = render(states);
+  assert.match(html, /class="periods"/);
+  assert.match(html, /Keine Prognose/);
+  assert.doesNotMatch(html, /class="progress"/);
 });

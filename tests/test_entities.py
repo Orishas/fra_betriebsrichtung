@@ -631,3 +631,23 @@ def test_forecast_event_ignores_expiry_but_reports_new_gaps():
     assert calls[-1][1]["first_changed_slot"] == first.as_dict()
     events.update(only_second, data, MIDDAY_NOW)
     assert calls[-1][1]["change_type"] == "added"
+
+
+def test_equivalent_segments_and_shifted_forecasts():
+    events, calls = _tracker()
+    first, _ = _slots()
+    data = replace(_data(), forecast_slots=(first,))
+    split = replace(
+        data,
+        forecast_slots=(
+            replace(first, end="10:00", end_iso="2026-04-22T10:00:00+02:00"),
+            replace(first, start="10:00", start_iso="2026-04-22T10:00:00+02:00"),
+        ),
+    )
+    events.update(None, data, EARLY_NOW)
+    events.update(data, split, EARLY_NOW)
+    assert not calls
+    later = replace(_slots()[1], direction=first.direction)
+    events.update(split, replace(data, forecast_slots=(later,)), EARLY_NOW)
+    assert calls[0][1]["change_type"] == "timing"
+    assert calls[0][1]["shift_minutes"] == 480

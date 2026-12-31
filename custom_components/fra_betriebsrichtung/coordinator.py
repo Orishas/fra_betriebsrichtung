@@ -77,7 +77,19 @@ class FraBetriebsrichtungCoordinator(DataUpdateCoordinator[FraBetriebsrichtungDa
 
         if primary is not None:
             errors.extend(primary.errors)
-            primary = primary.usable_at(dt_util.now())
+            if self.history.contradicts_history(primary):
+                errors.append("Umwelthaus: conflicting backdated observation")
+                primary = replace(
+                    primary,
+                    current_direction=None,
+                    current_label=None,
+                    current_since_start=None,
+                    current_duration_minutes=None,
+                )
+                if not primary.has_forecast:
+                    primary = None
+            if primary is not None:
+                primary = primary.usable_at(dt_util.now())
         if primary is None or not (primary.has_current and primary.forecast_slots):
             fallback_attempted = True
             try:

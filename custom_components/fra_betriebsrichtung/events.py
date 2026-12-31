@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from itertools import zip_longest
 
@@ -21,13 +22,31 @@ from .entity import (
     noise_warning,
     slot_start_datetime,
 )
-from .models import FraBetriebsrichtungData
+from .models import ForecastSlot, FraBetriebsrichtungData
 from .parser import normalize_direction
 
 
 def _summary_direction(data: FraBetriebsrichtungData) -> str | None:
     """Ignore publication timestamps and introductory text when comparing forecasts."""
     return None if data.forecast_slots else normalize_direction(data.forecast_summary)
+
+
+def _continuous(data: FraBetriebsrichtungData) -> FraBetriebsrichtungData:
+    """Compare phases independently of source sampling boundaries."""
+    phases: list[ForecastSlot] = []
+    for slot in data.forecast_slots:
+        bounds = slot.bounds()
+        if not bounds:
+            continue
+        if (
+            phases
+            and phases[-1].direction == slot.direction
+            and phases[-1].bounds()[1] == bounds[0]
+        ):
+            phases[-1] = replace(phases[-1], end=slot.end, end_iso=slot.end_iso)
+        else:
+            phases.append(slot)
+    return replace(data, forecast_slots=tuple(phases))
 
 
 def _forecast_change(
@@ -38,17 +57,38 @@ def _forecast_change(
 ) -> dict | None:
     """Compare remaining coverage at one instant, preserving original payloads."""
     instant = now.astimezone(UTC)
+    old_noise = next_noise_slot(previous, noise, now)
+    new_noise = next_noise_slot(data, noise, now)
+    shift = {}
+    if old_noise and new_noise:
+        shift = {
+            "old_start": old_noise.start_iso,
+            "new_start": new_noise.start_iso,
+            "shift_minutes": round(
+                (
+                    slot_start_datetime(new_noise) - slot_start_datetime(old_noise)
+                ).total_seconds()
+                / 60
+            ),
+        }
 
     def remaining(snapshot):
         for slot in snapshot.forecast_slots:
             if (bounds := slot.bounds()) and bounds[1] > instant:
                 yield (max(instant, bounds[0]), bounds[1], slot.direction), slot
 
+    # Collapse adjacent equal samples for comparison, but retain the first
+    # changed source interval and the timestamp sensor's original semantics.
+    if [key for key, _ in remaining(_continuous(previous))] == [
+        key for key, _ in remaining(_continuous(data))
+    ] and _summary_direction(previous) == _summary_direction(data):
+        return None
+
     for old, new in zip_longest(remaining(previous), remaining(data)):
         if old and new and old[0] == new[0]:
             continue
         # A gap can open or close in the middle of otherwise identical slots.
-        if old and new:
+        if old and new and old[1].direction != new[1].direction:
             if old[0][1] <= new[0][0]:
                 new = None
             elif new[0][1] <= old[0][0]:
@@ -68,8 +108,8 @@ def _forecast_change(
             "first_changed_slot": (new or old)[1].as_dict(),
             "previous_direction": before,
             "new_direction": after,
-            "affects_next_noise": next_noise_slot(previous, noise, now)
-            != next_noise_slot(data, noise, now),
+            "affects_next_noise": old_noise != new_noise,
+            **shift,
         }
 
     if _summary_direction(previous) != _summary_direction(data):

@@ -5,7 +5,7 @@
  * automatically as a Lovelace resource. No build step, no dependencies.
  */
 
-const CARD_VERSION = "0.7.4";
+const CARD_VERSION = "0.7.5";
 const MINUTE_MS = 60000;
 const DAY_MS = 86400000;
 
@@ -1178,11 +1178,18 @@ class FraBetriebsrichtungCard extends HTMLElement {
     const hasForecast = timeline.some(
       (item) => !item.current && item.end > now && item.kind !== "gap",
     );
+    const hasHistory =
+      this._config.include_current &&
+      timeline.some((t) => t.current && t.end > startOfDay(new Date(now)));
+    const chart =
+      hasForecast || hasHistory
+        ? this._config.layout === "days"
+          ? this._daysHtml(timeline, now)
+          : this._compactHtml(timeline, now)
+        : "";
     const body = hasForecast
-      ? this._config.layout === "days"
-        ? this._daysHtml(timeline, now)
-        : this._compactHtml(timeline, now)
-      : `<div class="empty">${localize(hass, "unavailable")}</div>`;
+      ? chart
+      : `<div class="empty">${localize(hass, "unavailable")}</div>${chart}`;
 
     const signature = JSON.stringify(
       hass.states[resolved.forecast]?.attributes.slots,
@@ -1213,7 +1220,7 @@ class FraBetriebsrichtungCard extends HTMLElement {
         </div>
         ${missing || hint ? `<div class="empty" role="status">${missing} ${hint}</div>` : ""}
         ${body}
-        ${this._config.show_legend && hasForecast ? this._legendHtml() : ""}
+        ${this._config.show_legend && (hasForecast || hasHistory) ? this._legendHtml() : ""}
         ${this._config.show_footer ? this._footerHtml(resolved) : ""}
         <div class="tooltip" role="status"></div>
       </ha-card>

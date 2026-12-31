@@ -239,6 +239,8 @@ async def _history(config_dir):
     )
     periods = await restored.async_record(east, noon + timedelta(hours=1))
     assert len(periods) == 2
+    # A cached pre-switch report must not erase the newer observation.
+    assert await restored.async_record(west, noon + timedelta(hours=2)) == periods
     attrs = sensor._current_attrs(replace(east, observed_periods=periods))
     assert attrs["observed_periods"][0] == {
         "start": start.isoformat(),

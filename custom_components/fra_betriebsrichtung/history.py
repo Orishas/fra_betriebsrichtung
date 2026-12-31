@@ -75,6 +75,18 @@ class DirectionHistory:
             ):
                 self.periods.append(Observation(start, end, direction))
 
+    def contradicts_history(self, data: FraBetriebsrichtungData) -> bool:
+        """Reject reports that would erase the start of a newer direction."""
+        start = _instant(data.current_since_start)
+        return bool(
+            start
+            and data.current_direction
+            and any(
+                p.start >= start and p.direction != data.current_direction
+                for p in self.periods
+            )
+        )
+
     async def async_record(
         self, data: FraBetriebsrichtungData, now: datetime
     ) -> tuple[Observation, ...]:
@@ -84,7 +96,12 @@ class DirectionHistory:
         start = _instant(data.current_since_start)
         direction = data.current_direction
         current = None
-        if start and start < end and direction in DIRECTION_OPTIONS:
+        if (
+            start
+            and start < end
+            and direction in DIRECTION_OPTIONS
+            and not self.contradicts_history(data)
+        ):
             current = Observation(max(start, cutoff), end, direction)
         limit = current.start if current else end
         periods = [

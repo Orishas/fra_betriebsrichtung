@@ -179,7 +179,8 @@ def _ordered_slots(
         if direction is None:
             continue
         start = stamp.astimezone(AIRPORT_TZ)
-        limit = stamp + timedelta(hours=hours)
+        # A regular 22:00–06:00 local window spans nine hours in autumn.
+        limit = (start + timedelta(hours=hours)).astimezone(UTC)
         # Missing samples must not extend an adjacent prediction indefinitely.
         end = (
             min(times[index + 1], limit) if index + 1 < len(times) else limit
