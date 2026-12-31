@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 
 import custom_components.fra_betriebsrichtung as fra
@@ -29,6 +29,29 @@ async def _exercise_core(config_dir):
         Path(__file__).parents[1] / "tests/fixtures/brp_frankfurt.html"
     ).read_text()
     hass = HomeAssistant(config_dir)
+    received = []
+
+    @callback
+    def capture(event):
+        received.append((event.event_type, dict(event.data)))
+
+    for suffix in (
+        "direction_changed",
+        "noise_started",
+        "noise_ended",
+        "noise_warning",
+        "forecast_changed",
+        "source_changed",
+    ):
+        hass.bus.async_listen(f"{DOMAIN}_{suffix}", capture)
+
+    async def expect(*suffixes):
+        await hass.async_block_till_done()
+        assert [name for name, _ in received] == [f"{DOMAIN}_{s}" for s in suffixes]
+        payloads = [payload for _, payload in received]
+        received.clear()
+        return payloads
+
     entry = ConfigEntry(
         domain=DOMAIN,
         title="FRA",
@@ -62,6 +85,7 @@ async def _exercise_core(config_dir):
         for platform in (sensor, binary_sensor):
             await platform.async_setup_entry(hass, entry, entities.extend)
         assert len(entities) == 5
+        await expect()
         warning = entities[-1]
         assert warning.is_on is False
         listener = Mock(side_effect=lambda: warning.is_on)
@@ -73,6 +97,47 @@ async def _exercise_core(config_dir):
         listener.assert_called_once_with()
         assert warning.is_on is True
         fetch.assert_awaited_once()
+        [notice] = await expect("noise_warning")
+        assert notice["starts_in_minutes"] == notice["warning_minutes"] == 60
+        tick(clock.return_value)
+        await coordinator.async_refresh()
+        await expect()
+
+        east = html.replace("BR 25", "BR 07")
+        fetch.side_effect = [east, TimeoutError(), fallback, html, html]
+        await coordinator.async_refresh()
+        change, noise = await expect("direction_changed", "noise_started")
+        assert change == noise
+        assert change["noise_active"] is True
+        assert set(change) == {
+            "old_direction",
+            "new_direction",
+            "noise_direction",
+            "noise_active",
+            "source",
+            "last_update",
+            "next_slot",
+        }
+        await coordinator.async_refresh()
+        source, forecast = await expect("source_changed", "forecast_changed")
+        assert source["fallback_used"] is True
+        assert forecast["new_slots"] == [
+            s.as_dict() for s in coordinator.data.forecast_slots
+        ]
+        assert coordinator.data.current_direction is None
+        assert not warning.available
+        tick(clock.return_value)
+        await expect()
+        await coordinator.async_refresh()
+        change, noise, source, _ = await expect(
+            "direction_changed", "noise_ended", "source_changed", "forecast_changed"
+        )
+        assert (change["old_direction"], change["new_direction"]) == ("BR 07", "BR 25")
+        assert noise == change and noise["noise_active"] is False
+        assert source["fallback_used"] is False
+        await coordinator.async_refresh()
+        await expect()
+
         summary_only = """<figure class="br-display-br"><h4>BR 25</h4></figure>
             <div id="brp"><p class="introtext">Prognose</p></div>"""
         fetch.side_effect = [summary_only, fallback]
@@ -82,10 +147,18 @@ async def _exercise_core(config_dir):
         assert coordinator.data.forecast_slots
         assert coordinator.data.fallback_used
         assert coordinator.data.fallback_ok
+        await expect("source_changed", "forecast_changed")
 
         fetch.side_effect = TimeoutError
         with pytest.raises(HomeAssistantError, match="Failed to refresh"):
             await fra._async_handle_refresh(hass, SimpleNamespace(return_response=True))
         assert not warning.available
+        tick(clock.return_value)
+        await expect()
+        fetch.side_effect = [east]
+        await coordinator.async_refresh()
+        await expect(
+            "direction_changed", "noise_started", "source_changed", "forecast_changed"
+        )
         unsubscribe()
         await coordinator.async_shutdown()

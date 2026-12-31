@@ -27,9 +27,10 @@ from custom_components.fra_betriebsrichtung.const import (
     DIRECTION_BR25,
     DOMAIN,
     EVENT_DIRECTION_CHANGED,
-)
-from custom_components.fra_betriebsrichtung.coordinator import (
-    FraBetriebsrichtungCoordinator,
+    EVENT_FORECAST_CHANGED,
+    EVENT_NOISE_STARTED,
+    EVENT_NOISE_WARNING,
+    EVENT_SOURCE_CHANGED,
 )
 from custom_components.fra_betriebsrichtung.diagnostics import (
     async_get_config_entry_diagnostics,
@@ -41,6 +42,7 @@ from custom_components.fra_betriebsrichtung.entity import (
     slot_matches_direction,
     suggested_object_id,
 )
+from custom_components.fra_betriebsrichtung.events import FraEvents
 from custom_components.fra_betriebsrichtung.models import (
     ForecastSlot,
     FraBetriebsrichtungData,
@@ -306,12 +308,9 @@ def test_suggested_object_ids_are_device_relative() -> None:
         "betriebsrichtung_aircraft_noise_warning",
     ]
     assert all(
-        not entity.suggested_object_id.startswith(f"{DOMAIN}_")
-        for entity in entities
+        not entity.suggested_object_id.startswith(f"{DOMAIN}_") for entity in entities
     )
-    assert [
-        f"fra_{entity.suggested_object_id}" for entity in entities
-    ] == [
+    assert [f"fra_{entity.suggested_object_id}" for entity in entities] == [
         f"{DOMAIN}_current_direction",
         f"{DOMAIN}_forecast",
         f"{DOMAIN}_next_aircraft_noise",
@@ -352,23 +351,98 @@ def test_direction_changed_event_fires_once_for_real_change(monkeypatch) -> None
         def async_fire(self, event_type, event_data) -> None:
             self.events.append((event_type, event_data))
 
-    coordinator = FraBetriebsrichtungCoordinator.__new__(FraBetriebsrichtungCoordinator)
-    coordinator.hass = SimpleNamespace(bus=Bus())
-    coordinator._entry = SimpleNamespace(options={CONF_NOISE_DIRECTION: DIRECTION_BR25})
+    bus = Bus()
+    events = FraEvents(SimpleNamespace(bus=bus), DIRECTION_BR25, 60)
     data = _data()
+    initial = replace(data, current_direction=DIRECTION_BR07)
+    events.update(None, initial, EARLY_NOW)
+    events.update(initial, data, EARLY_NOW)
+    events.update(data, data, EARLY_NOW)
 
-    coordinator._fire_direction_changed(None, data)
-    coordinator._fire_direction_changed(DIRECTION_BR07, data)
-    coordinator._fire_direction_changed(DIRECTION_BR25, data)
-
-    assert len(coordinator.hass.bus.events) == 1
-    event_type, event_data = coordinator.hass.bus.events[0]
+    assert len(bus.events) == 2
+    event_type, event_data = bus.events[0]
+    assert bus.events[1] == (EVENT_NOISE_STARTED, event_data)
     assert event_type == EVENT_DIRECTION_CHANGED
     assert event_data["old_direction"] == DIRECTION_BR07
     assert event_data["new_direction"] == DIRECTION_BR25
     assert event_data["noise_active"] is True
     assert event_data["next_slot"] == data.forecast_slots[0].as_dict()
     assert "current_since" not in event_data
+
+
+def _tracker():
+    calls = []
+    bus = SimpleNamespace(
+        async_fire=lambda name, payload: calls.append((name, payload))
+    )
+    return FraEvents(SimpleNamespace(bus=bus), DIRECTION_BR07, 60), calls
+
+
+def test_initial_warning_and_repeated_forecast_are_silent():
+    events, calls = _tracker()
+    data = _data()
+    events.update(None, data, EARLY_NOW)
+    events.check_warning(data, EARLY_NOW)
+    refreshed = replace(data, last_update="later", current_duration_minutes=361)
+    events.update(data, refreshed, EARLY_NOW)
+    assert calls == []
+
+
+def test_warning_is_deduplicated_by_start_across_source_changes():
+    events, calls = _tracker()
+    data = _data()
+    before = EARLY_NOW.replace(hour=4)
+    events.update(None, data, before)
+    events.check_warning(data, EARLY_NOW)
+    fallback = replace(data, current_direction=None, source="other")
+    events.update(data, fallback, EARLY_NOW)
+    events.update(fallback, data, EARLY_NOW)
+    assert [name for name, _ in calls] == [
+        EVENT_NOISE_WARNING,
+        EVENT_SOURCE_CHANGED,
+        EVENT_SOURCE_CHANGED,
+    ]
+    assert calls[0][1]["starts_in_minutes"] == 45
+    assert calls[0][1]["next_slot"] == data.forecast_slots[0].as_dict()
+    assert calls[1][1]["old_source"] == data.source
+    assert calls[1][1]["new_source"] == fallback.source
+
+
+def test_revised_start_can_trigger_a_new_warning():
+    events, calls = _tracker()
+    data = _data()
+    events.update(None, data, EARLY_NOW)
+    new_slot = replace(
+        _slots()[0], start="06:10", start_iso="2026-04-22T06:10:00+02:00"
+    )
+    revised = replace(data, forecast_slots=(new_slot,))
+    events.update(data, revised, EARLY_NOW)
+    events.check_warning(revised, EARLY_NOW)
+    assert [name for name, _ in calls] == [EVENT_FORECAST_CHANGED, EVENT_NOISE_WARNING]
+    assert calls[0][1]["new_slots"] == [new_slot.as_dict()]
+    assert calls[1][1]["starts_in_minutes"] == 55
+
+
+def test_forecast_only_start_does_not_invent_direction_events():
+    events, calls = _tracker()
+    data = _data()
+    fallback = replace(data, current_direction=None)
+    events.update(None, fallback, EARLY_NOW)
+    events.check_warning(fallback, EARLY_NOW)
+    events.update(fallback, data, MIDDAY_NOW)
+    assert calls == []
+
+
+def test_summary_direction_ignores_publication_time():
+    events, calls = _tracker()
+    data = replace(_data(), forecast_slots=())
+    events.update(None, data, EARLY_NOW)
+    refreshed = replace(data, forecast_summary="BR 07 (06:12)")
+    events.update(data, refreshed, EARLY_NOW)
+    assert not calls
+    events.update(refreshed, replace(data, forecast_summary="BR 25"), EARLY_NOW)
+    assert [name for name, _ in calls] == [EVENT_FORECAST_CHANGED]
+    assert calls[0][1]["new_summary_direction"] == DIRECTION_BR25
 
 
 def _service_hass(*entries):
@@ -474,9 +548,7 @@ def test_binary_sensor_does_not_shadow_entity_context() -> None:
     # ``_context`` must NOT carry the integration's render config — that
     # attribute name belongs to HA's Entity.Context slot. (Whether HA later
     # writes a real Context there is HA's business.)
-    assert not isinstance(
-        getattr(sensor, "_context", None), BinarySensorRenderConfig
-    )
+    assert not isinstance(getattr(sensor, "_context", None), BinarySensorRenderConfig)
     # The class itself must not redefine ``_context`` as a property either,
     # otherwise HA's ``Entity._context = context`` assignment would fail.
     assert not isinstance(type(sensor).__dict__.get("_context"), property)

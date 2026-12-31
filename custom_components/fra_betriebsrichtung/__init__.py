@@ -77,6 +77,7 @@ async def async_setup_entry(
     def update_forecast_clock(now: datetime) -> None:
         """Advance warning windows even when the source has not changed."""
         if coordinator.last_update_success and coordinator.data.forecast_slots:
+            coordinator.events.check_warning(coordinator.data, now)
             coordinator.async_update_listeners()
 
     entry.async_on_unload(

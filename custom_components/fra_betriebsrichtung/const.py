@@ -5,6 +5,11 @@ from datetime import timedelta
 DOMAIN = "fra_betriebsrichtung"
 
 EVENT_DIRECTION_CHANGED = f"{DOMAIN}_direction_changed"
+EVENT_NOISE_STARTED = f"{DOMAIN}_noise_started"
+EVENT_NOISE_ENDED = f"{DOMAIN}_noise_ended"
+EVENT_NOISE_WARNING = f"{DOMAIN}_noise_warning"
+EVENT_FORECAST_CHANGED = f"{DOMAIN}_forecast_changed"
+EVENT_SOURCE_CHANGED = f"{DOMAIN}_source_changed"
 
 CARD_FILENAME = "fra-betriebsrichtung-card.js"
 CARD_URL_PATH = f"/{DOMAIN}/{CARD_FILENAME}"
