@@ -287,7 +287,11 @@ hidden or undocumented API endpoints.
 - Primary: <https://www.umwelthaus.org/fluglaerm/anwendungen-service/aktuelle-betriebsrichtung-und-prognose/>
 - Fallback: <https://betriebsrichtungsprognose.de/frankfurt-fra/>
 
-The fallback source is used when primary data is incomplete or unavailable.
+The integration recalculates warnings and upcoming slots locally once a minute.
+This does not increase the polling rate. A manual refresh waits for a new fetch.
+
+The fallback source is used when primary data is incomplete or unavailable,
+including when the primary page provides only a summary without forecast slots.
 
 The fallback derives the operating direction from wind data rather than
 publishing an official forecast. Where that derivation is not meaningful —
@@ -309,7 +313,9 @@ the forecast shows a gap rather than a guess.
 ## Development
 
 ```bash
-python -m pytest tests        # integration tests
+# Run these suites in separate processes to isolate the HA stubs.
+python -m pytest tests        # unit tests with stubs
+python -m pytest core_tests   # real HA Core with offline HTML fixtures
 node --test tests/card.test.mjs   # dashboard card tests
 ```
 

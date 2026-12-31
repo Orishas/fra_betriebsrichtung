@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import replace
 import logging
+from dataclasses import replace
 
 from aiohttp import ClientSession
-
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -69,16 +68,18 @@ class FraBetriebsrichtungCoordinator(DataUpdateCoordinator[FraBetriebsrichtungDa
         previous_direction = self.data.current_direction if self.data else None
 
         try:
-            primary = parse_umwelthaus(await self._fetch_text(UMWELTHAUS_URL))
-        except Exception as err:  # noqa: BLE001 - parser/network failures are recoverable
+            html = await self._fetch_text(UMWELTHAUS_URL)
+            primary = await self.hass.async_add_executor_job(parse_umwelthaus, html)
+        except Exception as err:
             errors.append(f"Umwelthaus: {err}")
             _LOGGER.debug("Failed to parse primary source", exc_info=err)
 
-        if primary is None or not (primary.has_current and primary.has_forecast):
+        if primary is None or not (primary.has_current and primary.forecast_slots):
             fallback_attempted = True
             try:
-                fallback = parse_fallback(await self._fetch_text(FALLBACK_URL))
-            except Exception as err:  # noqa: BLE001 - parser/network failures are recoverable
+                html = await self._fetch_text(FALLBACK_URL)
+                fallback = await self.hass.async_add_executor_job(parse_fallback, html)
+            except Exception as err:
                 errors.append(f"betriebsrichtungsprognose.de: {err}")
                 _LOGGER.debug("Failed to parse fallback source", exc_info=err)
 

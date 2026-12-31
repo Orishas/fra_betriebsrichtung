@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 import json
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote_plus
 from zoneinfo import ZoneInfo
 
+from custom_components.fra_betriebsrichtung import parser
 from custom_components.fra_betriebsrichtung.const import (
     DIRECTION_BR07,
     DIRECTION_BR25,
@@ -18,7 +19,6 @@ from custom_components.fra_betriebsrichtung.models import (
     ForecastSlot,
     FraBetriebsrichtungData,
 )
-from custom_components.fra_betriebsrichtung import parser
 from custom_components.fra_betriebsrichtung.parser import (
     merge_data,
     parse_fallback,

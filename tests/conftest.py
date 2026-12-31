@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import sys
+import types
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-import sys
-import types
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -132,6 +132,9 @@ core.callback = lambda func: func
 
 aiohttp_client = _module("homeassistant.helpers.aiohttp_client")
 aiohttp_client.async_get_clientsession = lambda hass: None
+
+event = _module("homeassistant.helpers.event")
+event.async_track_time_interval = lambda hass, action, interval: lambda: None
 
 entity_platform = _module("homeassistant.helpers.entity_platform")
 entity_platform.AddEntitiesCallback = object
