@@ -14,12 +14,13 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, SERVICE_REFRESH
 from .coordinator import FraBetriebsrichtungCoordinator
 from .entity import (
     configured_noise_direction,
-    first_forecast_slot,
+    display_forecast_slot,
     next_noise_slot,
 )
 from .frontend import async_register_card
@@ -130,13 +131,16 @@ def _refresh_response(
     data: FraBetriebsrichtungData | None,
     noise_direction: str | None,
 ) -> dict[str, Any]:
-    first_slot = first_forecast_slot(data)
+    now = dt_util.now()
+    displayed = display_forecast_slot(data, now) if data else None
     next_noise = (
-        next_noise_slot(data, noise_direction) if data and noise_direction else None
+        next_noise_slot(data, noise_direction, now)
+        if data and noise_direction
+        else None
     )
     return {
         "current_direction": data.current_direction if data else None,
-        "forecast_direction": first_slot.direction if first_slot else None,
+        "forecast_direction": displayed.direction if displayed else None,
         "noise_active": (
             data.current_direction == noise_direction
             if data and data.current_direction and noise_direction

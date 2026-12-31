@@ -191,5 +191,16 @@ async def _exercise_core(config_dir):
         assert not coordinator.data.fallback_used
         assert coordinator.data.fallback_ok is False
         await expect("source_changed", "forecast_changed")
+        # Broken graph data must not lose BR 07 or generate a noise transition.
+        broken = """<figure class="br-display-br"><h4>BR 07</h4>
+        <figcaption><p>Betriebsrichtung seit 19. Aug., 18.07 Uhr</p></figcaption>
+        </figure><div class="brp-graph" data-graph='{'></div>"""
+        fetch.side_effect = [broken, fallback]
+        await coordinator.async_refresh()
+        assert coordinator.data.current_direction == "BR 07"
+        assert coordinator.data.current_since_start == "2026-08-19T18:07:00+02:00"
+        assert coordinator.data.fallback_used and coordinator.data.forecast_slots
+        assert "forecast graph" in coordinator.data.errors[0]
+        await expect("source_changed", "forecast_changed")
         unsubscribe()
         await coordinator.async_shutdown()

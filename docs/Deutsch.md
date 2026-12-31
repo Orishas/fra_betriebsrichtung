@@ -56,12 +56,19 @@ type: custom:fra-betriebsrichtung-card
 - **Kompaktansicht** — Tippe auf das Datum unter dem Balken. Mit Tab und
   den Pfeiltasten kannst du Zeiträume erkunden. Balken und Datum scrollen
   gemeinsam. Bei einem Tageswechsel siehst du beide Daten. Escape schließt den Hinweis.
+  Bei einer Aktualisierung bleibt der gewählte Zeitraum markiert, solange
+  er weiterhin verfügbar ist.
 - **Zeitachse** — Eine durchgehende Farbe steht für Ruhe, schräge Streifen
   für Fluglärm, Punkte für einen Wechsel und eine gestrichelte Umrandung für
   eine Prognoselücke. Die Tagesgrenzen richten sich nach der Browserzeit.
 - **Tagesbilanz** — „≥ 3 h“ bedeutet mindestens drei Stunden prognostizierten
   Fluglärm. Wechsel und Lücken bleiben offen. „Offen“ ist keine Zusage,
-  dass der Tag ruhig bleibt.
+  dass der Tag ruhig bleibt. Mit `include_current: true` zählt vom gemeldeten
+  Beginn bis zum letzten Update des Richtungssensors die bestätigte
+  Betriebsrichtung. Für die Zukunft und für
+  frühere Zeiten ohne Beobachtung zählt die Prognose. Vier bestätigte und
+  neun erwartete Stunden ergeben zum Beispiel 13 Stunden. Die Bilanz beruht
+  auf der Betriebsrichtung und misst keinen Schallpegel.
 - **Fortschritt** — Der Balken erscheint, wenn der Beginn der aktuellen
   Betriebsrichtung bekannt ist und die Prognose bis zum Wechsel durchgehend
   vorliegt. Die Landebahnen sind schematisch dargestellt.
@@ -182,7 +189,10 @@ actions:
 Die Aktion `fra_betriebsrichtung.refresh` wartet auf einen neuen Abruf.
 Bei einem Fehler bricht die Automation standardmäßig ab. Sind nur
 Prognosedaten verfügbar, kann `noise_active` den Wert `null` haben.
-Die Bedingung lässt ausschließlich eine bestätigte Lärmrichtung durch.
+Bei zeitlich festgelegten Abschnitten zeigt `forecast_direction` wie der
+Prognosesensor den nächsten Abschnitt oder den letzten noch laufenden an.
+`next_noise_slot` berücksichtigt nur passende Starts ab jetzt.
+Die folgende Bedingung lässt ausschließlich eine bestätigte Lärmrichtung durch.
 
 ```yaml
 alias: "FRA – Fluglärm am Morgen"
@@ -209,6 +219,11 @@ Bei fehlenden Angaben kann die
 [Ersatzquelle](https://betriebsrichtungsprognose.de/frankfurt-fra/)
 Prognosen aus Winddaten ergänzen. Das gilt auch, wenn alle Zeitfenster der
 Hauptquelle abgelaufen sind. Komplett abgelaufene Ersatzprognosen entfallen.
+
+Für den Betriebsbeginn erkennt die Integration deutsche und englische
+Monatsnamen. Ist der Prognosegraph beschädigt, bleibt die bestätigte Richtung
+erhalten. Die Integration prüft die Ersatzquelle und vermerkt den Fehler
+unter `data.errors` in der Diagnose.
 
 | Beobachtung | Was du prüfen kannst |
 | --- | --- |

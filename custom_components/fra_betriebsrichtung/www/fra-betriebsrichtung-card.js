@@ -5,7 +5,7 @@
  * automatically as a Lovelace resource. No build step, no dependencies.
  */
 
-const CARD_VERSION = "0.7.2";
+const CARD_VERSION = "0.7.3";
 const MINUTE_MS = 60000;
 const DAY_MS = 86400000;
 
@@ -584,7 +584,11 @@ class FraBetriebsrichtungCard extends HTMLElement {
         "sensor.fra_betriebsrichtung_current_direction",
         (state, entityId) =>
           entityId.startsWith("sensor.") &&
-          state.attributes.current_since_start !== undefined,
+          (entityId.endsWith("_current_direction") ||
+            state.attributes.current_since_start !== undefined ||
+            (["BR 07", "BR 25"].includes(state.state) &&
+              state.attributes.slots === undefined &&
+              state.attributes.device_class !== "timestamp")),
       ),
       noise: findEntity(
         hass,
@@ -645,15 +649,14 @@ class FraBetriebsrichtungCard extends HTMLElement {
     ) {
       const currentStart =
         parseDate(current.attributes.current_since_start) || now;
-      const firstStart =
-        intervals.length && intervals[0].start < now ? intervals[0].start : now;
-      const start = new Date(
-        Math.min(currentStart.getTime(), firstStart.getTime()),
-      );
-      if (start < firstStart) {
+      // The sensor updates its duration on each poll. Never grow the
+      // confirmed portion merely because the browser clock advanced.
+      const stamp = parseDate(current.last_updated);
+      const observedUntil = stamp && stamp < now ? stamp : now;
+      if (currentStart < observedUntil) {
         intervals.unshift({
-          start,
-          end: firstStart,
+          start: currentStart,
+          end: observedUntil,
           direction: current.state,
           kind: classifyDirection(current.state, noiseDirection),
           current: true,
@@ -673,14 +676,19 @@ class FraBetriebsrichtungCard extends HTMLElement {
         (t) => t.start <= left && t.end >= right,
       );
       const kinds = new Set(covering.map((t) => t.kind));
-      const source = kinds.size === 1 ? covering[0] : { kind: "gap" };
+      // Observations override forecasts only over their confirmed history.
+      const source =
+        covering.find((t) => t.current) ??
+        (kinds.size === 1 ? covering[0] : { kind: "gap" });
       const previous = normalized.at(-1);
       if (
         previous &&
         previous.kind === source.kind &&
-        previous.current === source.current &&
         previous.direction === source.direction
       ) {
+        // Avoid a second tiny control where observation and forecast agree.
+        // An interval extending into the future always includes forecast data.
+        previous.current = previous.current && source.current;
         previous.end = new Date(right);
       } else
         normalized.push({
@@ -1139,6 +1147,9 @@ class FraBetriebsrichtungCard extends HTMLElement {
     this._signature = signature;
     const scrollLeft =
       this.shadowRoot.querySelector(".compact-scroll")?.scrollLeft || 0;
+    const selected = this.shadowRoot.querySelector(
+      ".track.bar .selected",
+    )?.dataset;
     const focused = this.shadowRoot.activeElement;
     const focusIndex = focused
       ? [...this.shadowRoot.querySelectorAll("button, .track.bar")].indexOf(
@@ -1165,7 +1176,30 @@ class FraBetriebsrichtungCard extends HTMLElement {
     `;
     this._attachHandlers(resolved);
     const scroller = this.shadowRoot.querySelector(".compact-scroll");
-    if (scroller) scroller.scrollLeft = scrollLeft;
+    if (scroller) {
+      scroller.scrollLeft = scrollLeft;
+      if (selected) {
+        const segments = [...scroller.querySelectorAll(".seg")];
+        const same = segments.find(
+          ({ dataset }) =>
+            dataset.start === selected.start && dataset.end === selected.end,
+        );
+        // The minute marker splits one interval into two moving parts.
+        const midpoint = (+selected.start + +selected.end) / 2;
+        const retained =
+          same ??
+          segments.find(
+            ({ dataset }) =>
+              dataset.kind === selected.kind &&
+              dataset.direction === selected.direction &&
+              (dataset.start === selected.start ||
+                dataset.end === selected.end) &&
+              +dataset.start <= midpoint &&
+              midpoint < +dataset.end,
+          );
+        retained?.classList.add("selected");
+      }
+    }
     if (focusIndex >= 0)
       this.shadowRoot
         .querySelectorAll("button, .track.bar")
@@ -1264,7 +1298,8 @@ class FraBetriebsrichtungCard extends HTMLElement {
       track.addEventListener("focusin", (event) => {
         if (compact)
           choose(
-            track.querySelector(".seg:not(.past)") ||
+            track.querySelector(".seg.selected") ||
+              track.querySelector(".seg:not(.past)") ||
               track.querySelector(".seg"),
             track.matches(":focus-visible"),
           );

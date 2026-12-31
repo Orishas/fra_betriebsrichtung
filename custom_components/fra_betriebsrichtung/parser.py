@@ -69,9 +69,20 @@ def parse_umwelthaus(html: str) -> FraBetriebsrichtungData | None:
 
     forecast_summary = _clean_text(_select_text(soup, "#brp p.introtext"))
     last_update = _parse_last_update(forecast_summary)
-    forecast_slots = _parse_umwelthaus_slots(soup)
+    health = SourceHealth()
+    try:
+        forecast_slots = _parse_umwelthaus_slots(soup)
+    except (TypeError, ValueError, OverflowError, OSError) as exc:
+        # Keep independent observations usable if the embedded graph breaks.
+        if not current_direction and not forecast_summary:
+            raise
+        forecast_slots = ()
+        health = SourceHealth(
+            errors=(f"Umwelthaus forecast graph: {type(exc).__name__}",)
+        )
 
     data = FraBetriebsrichtungData(
+        health=health,
         current_direction=current_direction,
         current_label=current_label,
         current_since_start=current_since_start,
@@ -284,10 +295,13 @@ def _parse_current_since_start(value: str | None) -> tuple[str | None, int | Non
 
     month_names = {
         "jan": 1,
+        "january": 1,
         "januar": 1,
         "feb": 2,
+        "february": 2,
         "februar": 2,
         "mär": 3,
+        "march": 3,
         "märz": 3,
         "maer": 3,
         "maerz": 3,
@@ -296,9 +310,12 @@ def _parse_current_since_start(value: str | None) -> tuple[str | None, int | Non
         "apr": 4,
         "april": 4,
         "mai": 5,
+        "may": 5,
         "jun": 6,
+        "june": 6,
         "juni": 6,
         "jul": 7,
+        "july": 7,
         "juli": 7,
         "aug": 8,
         "august": 8,
@@ -306,10 +323,14 @@ def _parse_current_since_start(value: str | None) -> tuple[str | None, int | Non
         "sept": 9,
         "september": 9,
         "okt": 10,
+        "october": 10,
+        "oct": 10,
         "oktober": 10,
         "nov": 11,
         "november": 11,
         "dez": 12,
+        "december": 12,
+        "dec": 12,
         "dezember": 12,
     }
     match = re.search(
@@ -350,9 +371,11 @@ def _parse_umwelthaus_slots(soup: BeautifulSoup) -> tuple[ForecastSlot, ...]:
         return ()
 
     graph_data = json.loads(unquote_plus(raw_graph))
-    periods = graph_data.get("periods")
+    if not isinstance(graph_data, dict):
+        raise TypeError("Invalid forecast graph")
+    periods = graph_data.get("periods", [])
     if not isinstance(periods, list):
-        return ()
+        raise TypeError("Invalid forecast periods")
 
     slots: list[ForecastSlot] = []
     for index, period in enumerate(periods):

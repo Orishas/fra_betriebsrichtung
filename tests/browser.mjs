@@ -124,6 +124,35 @@ try {
       await selectedDescription(),
     );
 
+    // A refresh must preserve a keyboard selection and its accessible tooltip.
+    await bar.focus();
+    await page.keyboard.press("ArrowRight");
+    const beforeRefresh = await selectedDescription();
+    await card.evaluate((c) => {
+      c._hass.states["sensor.fra_betriebsrichtung_forecast"].last_updated =
+        new Date(Date.now() + 60000).toISOString();
+      c._renderIfChanged();
+    });
+    assert.equal(await selectedDescription(), beforeRefresh);
+    assert.equal(await card.locator(".tooltip").innerText(), beforeRefresh);
+    assert(await bar.evaluate((el) => el.matches(":focus")));
+
+    // Select the past side of the moving marker, then advance one minute.
+    const past = bar.locator(".seg.past").last();
+    await past.evaluate((el) => el.click());
+    const pastStart = await past.getAttribute("data-start");
+    await card.evaluate((c) => {
+      const later = Date.now() + 60000;
+      Date.now = () => later;
+      c._renderIfChanged();
+    });
+    assert.equal(
+      await bar
+        .locator(".selected.past")
+        .getAttribute("data-start", { timeout: 2000 }),
+      pastStart,
+    );
+
     // Ten days with only one hour of coverage on the final day.
     await card.evaluate((c) => {
       c.style.width = "270px";

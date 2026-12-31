@@ -74,6 +74,7 @@ class FraBetriebsrichtungCoordinator(DataUpdateCoordinator[FraBetriebsrichtungDa
             _LOGGER.debug("Failed to parse primary source", exc_info=err)
 
         if primary is not None:
+            errors.extend(primary.errors)
             primary = primary.usable_at(dt_util.now())
         if primary is None or not (primary.has_current and primary.forecast_slots):
             fallback_attempted = True

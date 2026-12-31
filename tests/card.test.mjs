@@ -439,3 +439,53 @@ test("multi-day tooltip identifies both dates, even for equal clock times", () =
   );
   assert.match(describe(new Date(2026, 6, 12, 15)), /12:00–15:00/);
 });
+
+test("observed hours replace contradictory history only up to now", () => {
+  const now = new Date(2026, 6, 12, 12);
+  const at = (hour) => new Date(2026, 6, 12, hour).toISOString();
+  const states = forecastStates([
+    { start: at(0), end: at(15), direction: "BR 07" },
+    { start: at(15), end: at(24), direction: "BR 25" },
+  ]);
+  states[
+    "sensor.fra_betriebsrichtung_current_direction"
+  ].attributes.current_since_start = at(8);
+  states["sensor.fra_betriebsrichtung_current_direction"].last_updated = at(12);
+  const card = new Card();
+  card._hass = { states, locale: { language: "de" } };
+  const timeline = () => card._timeline(card._entities(), "BR 25", now);
+  assert.match(card._daysHtml(timeline(), +now), /Fluglärm · 13 h/);
+  assert.deepEqual(
+    timeline().map((t) => [t.start.getHours(), t.kind]),
+    [
+      [0, "quiet"],
+      [8, "noise"],
+      [12, "quiet"],
+      [15, "noise"],
+    ],
+  );
+  states["sensor.fra_betriebsrichtung_current_direction"].last_updated = at(11);
+  assert.match(card._daysHtml(timeline(), +now), /Fluglärm · 12 h/);
+  card.setConfig({ include_current: false });
+  assert.match(card._daysHtml(timeline(), +now), /Fluglärm · 9 h/);
+});
+
+test("legacy and renamed current sensors need no optional start time", () => {
+  const states = forecastStates([]);
+  const current = states["sensor.fra_betriebsrichtung_current_direction"];
+  delete states["sensor.fra_betriebsrichtung_current_direction"];
+  delete current.attributes.current_since_start;
+  const legacy = "sensor.fra_fra_betriebsrichtung_current_direction";
+  states[legacy] = current;
+  const card = new Card();
+  card._hass = { states };
+  assert.equal(card._entities().current, legacy);
+  delete states[legacy];
+  states["sensor.richtung"] = current;
+  card._hass.entities = {
+    "sensor.richtung": { platform: "fra_betriebsrichtung" },
+  };
+  assert.equal(card._entities().current, "sensor.richtung");
+  states["sensor.richtung"].attributes = { slots: [] };
+  assert.equal(card._entities().current, undefined);
+});
