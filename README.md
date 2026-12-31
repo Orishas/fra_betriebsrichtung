@@ -91,7 +91,52 @@ current operating direction changes. Event data:
 - `last_update`
 - `next_slot`
 
-The event is not fired during initial setup.
+The first successful update after setup or reload establishes a baseline.
+No events are replayed. A forecast without a current reading leaves the
+current direction unavailable. The integration remembers the last confirmed
+direction in memory and compares it with the next confirmed reading, even
+after a fallback-only period or failed polls. It cannot reconstruct unobserved
+intermediate changes or their exact times.
+
+### Additional events in v0.7.1
+
+| Event | When it fires | Event data |
+| --- | --- | --- |
+| `fra_betriebsrichtung_noise_started` | Confirmed direction changes to your configured noise direction | Same seven fields as `direction_changed`, with `noise_active` true |
+| `fra_betriebsrichtung_noise_ended` | Confirmed direction changes away from your noise direction | Same fields, with `noise_active` false |
+| `fra_betriebsrichtung_noise_warning` | The next matching slot enters the warning window while the current direction is known and quiet | `current_direction`, `noise_direction`, `warning_minutes`, `starts_in_minutes`, `next_slot`, `source`, `last_update` |
+| `fra_betriebsrichtung_forecast_changed` | Forecast slots change, appear or disappear, or the direction in a summary-only forecast changes | `old_slots`, `new_slots`, `old_summary_direction`, `new_summary_direction`, `source`, `last_update` |
+| `fra_betriebsrichtung_source_changed` | The source or combination of sources supplying usable data changes | `old_source`, `new_source`, `fallback_used`, `last_update` |
+
+Noise refers to your integration setting, independent of dashboard overrides.
+Start and end events describe operating direction, not measured sound levels.
+Expect one direction event and one corresponding noise event per observed
+switch. Use just one of these triggers for a single notification.
+
+Warnings use the same rule as the warning binary sensor, checked on refresh
+and once a minute. A start already inside the window at setup is silent.
+Repeated updates for that start stay silent, even if a slot disappears and
+returns. A rescheduled start can produce another warning. A forecast that
+includes both directions can trigger a warning, but cannot confirm a switch.
+
+Forecast comparisons ignore changes to publication time alone. Summary
+directions are null when structured slots are available. Slot lists use the
+same format as the forecast sensor. A failed poll alone sends no events.
+
+Example automation trigger for advance warnings
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: fra_betriebsrichtung_noise_warning
+actions:
+  - action: persistent_notification.create
+    data:
+      title: "FRA"
+      message: >-
+        Aircraft noise expected in {{ trigger.event.data.starts_in_minutes }}
+        minutes ({{ trigger.event.data.noise_direction }}).
+```
 
 ## Service action
 

@@ -114,6 +114,24 @@ def starts_in_minutes(slot: ForecastSlot, now: datetime) -> int | None:
     return ceil((start - now).total_seconds() / 60)
 
 
+def noise_warning(
+    data: FraBetriebsrichtungData,
+    direction: str,
+    warning_minutes: int,
+    now: datetime,
+) -> tuple[ForecastSlot, int] | None:
+    """Use one warning window for the binary sensor and the event bus."""
+    if data.current_direction is None or data.current_direction == direction:
+        return None
+    slot = next_noise_slot(data, direction, now)
+    if slot is None:
+        return None
+    minutes = starts_in_minutes(slot, now)
+    if minutes is None or minutes > warning_minutes:
+        return None
+    return slot, minutes
+
+
 def _first_matching_slot(
     slots: tuple[ForecastSlot, ...],
     now: datetime,

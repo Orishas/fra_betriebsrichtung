@@ -13,15 +13,13 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .const import (
-    CONF_NOISE_DIRECTION,
-    DEFAULT_NOISE_DIRECTION,
     DOMAIN,
-    EVENT_DIRECTION_CHANGED,
     FALLBACK_URL,
     UMWELTHAUS_URL,
     UPDATE_INTERVAL,
 )
-from .entity import first_forecast_slot
+from .entity import configured_noise_direction, configured_warning_minutes
+from .events import FraEvents
 from .models import FraBetriebsrichtungData, SourceHealth
 from .parser import (
     merge_data,
@@ -57,7 +55,9 @@ class FraBetriebsrichtungCoordinator(DataUpdateCoordinator[FraBetriebsrichtungDa
             always_update=False,
         )
         self._session = session
-        self._entry = entry
+        self.events = FraEvents(
+            hass, configured_noise_direction(entry), configured_warning_minutes(entry)
+        )
 
     async def _async_update_data(self) -> FraBetriebsrichtungData:
         """Fetch data from the configured HTML sources."""
@@ -65,7 +65,6 @@ class FraBetriebsrichtungCoordinator(DataUpdateCoordinator[FraBetriebsrichtungDa
         fallback: FraBetriebsrichtungData | None = None
         errors: list[str] = []
         fallback_attempted = False
-        previous_direction = self.data.current_direction if self.data else None
 
         try:
             html = await self._fetch_text(UMWELTHAUS_URL)
@@ -100,7 +99,7 @@ class FraBetriebsrichtungCoordinator(DataUpdateCoordinator[FraBetriebsrichtungDa
                     errors=tuple(errors),
                 ),
             )
-            self._fire_direction_changed(previous_direction, data)
+            self.events.update(self.data, data, dt_util.now())
             return data
 
         message = "; ".join(errors) if errors else "No usable operating direction data"
@@ -112,33 +111,3 @@ class FraBetriebsrichtungCoordinator(DataUpdateCoordinator[FraBetriebsrichtungDa
             async with self._session.get(url, headers=REQUEST_HEADERS) as response:
                 response.raise_for_status()
                 return await response.text()
-
-    def _fire_direction_changed(
-        self,
-        previous_direction: str | None,
-        data: FraBetriebsrichtungData,
-    ) -> None:
-        """Fire an event when the current direction changes."""
-        current_direction = data.current_direction
-        if previous_direction is None or current_direction is None:
-            return
-        if previous_direction == current_direction:
-            return
-
-        next_slot = first_forecast_slot(data)
-        noise_direction = self._entry.options.get(
-            CONF_NOISE_DIRECTION,
-            DEFAULT_NOISE_DIRECTION,
-        )
-        self.hass.bus.async_fire(
-            EVENT_DIRECTION_CHANGED,
-            {
-                "old_direction": previous_direction,
-                "new_direction": current_direction,
-                "noise_direction": noise_direction,
-                "noise_active": current_direction == noise_direction,
-                "source": data.source,
-                "last_update": data.last_update,
-                "next_slot": next_slot.as_dict() if next_slot else None,
-            },
-        )

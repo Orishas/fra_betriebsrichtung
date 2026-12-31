@@ -32,6 +32,7 @@ from .entity import (
     configured_warning_minutes,
     device_info,
     next_noise_slot,
+    noise_warning,
     starts_in_minutes,
     suggested_object_id,
 )
@@ -60,8 +61,8 @@ class FraBinarySensorEntityDescription(BinarySensorEntityDescription):
     attrs_fn: Callable[
         [FraBetriebsrichtungData, BinarySensorRenderConfig], dict[str, Any]
     ]
-    available_fn: Callable[[FraBetriebsrichtungData | None], bool] = (
-        lambda data: data is not None and data.current_direction is not None
+    available_fn: Callable[[FraBetriebsrichtungData | None], bool] = lambda data: (
+        data is not None and data.current_direction is not None
     )
 
 
@@ -88,14 +89,12 @@ def _aircraft_noise_warning_is_on(
     data: FraBetriebsrichtungData,
     config: BinarySensorRenderConfig,
 ) -> bool:
-    if data.current_direction == config.noise_direction:
-        return False
-    now = dt_util.now()
-    slot = next_noise_slot(data, config.noise_direction, now)
-    if slot is None:
-        return False
-    minutes_until = starts_in_minutes(slot, now)
-    return minutes_until is not None and minutes_until <= config.warning_minutes
+    return (
+        noise_warning(
+            data, config.noise_direction, config.warning_minutes, dt_util.now()
+        )
+        is not None
+    )
 
 
 def _aircraft_noise_warning_attrs(
