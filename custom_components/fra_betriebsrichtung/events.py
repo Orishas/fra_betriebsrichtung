@@ -5,15 +5,22 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import UTC, datetime
 from itertools import zip_longest
+from math import ceil
 
 from homeassistant.core import HomeAssistant
 
 from .const import (
+    DIRECTION_OPTIONS,
+    EVENT_DATA_RESTORED,
+    EVENT_DATA_UNAVAILABLE,
     EVENT_DIRECTION_CHANGED,
     EVENT_FORECAST_CHANGED,
+    EVENT_NOISE_CANCELLED,
     EVENT_NOISE_ENDED,
+    EVENT_NOISE_RESCHEDULED,
     EVENT_NOISE_STARTED,
     EVENT_NOISE_WARNING,
+    EVENT_QUIET_WARNING,
     EVENT_SOURCE_CHANGED,
 )
 from .entity import (
@@ -22,6 +29,7 @@ from .entity import (
     noise_warning,
     slot_start_datetime,
 )
+from .metrics import upcoming
 from .models import ForecastSlot, FraBetriebsrichtungData
 from .parser import normalize_direction
 
@@ -133,7 +141,54 @@ class FraEvents:
         self._noise = noise_direction
         self._minutes = warning_minutes
         self._confirmed: str | None = None
-        self._warned: set[datetime] = set()
+        self._warned: set[tuple[datetime, int]] = set()
+        self._announced: datetime | None = None
+        self._quiet: datetime | None = None
+        self._failed = False
+
+    def failed(self) -> None:
+        """Notify once per complete outage after at least one successful poll."""
+        if not self._failed:
+            self._fire(EVENT_DATA_UNAVAILABLE, {})
+        self._failed = True
+
+    def _revise_warning(self, data, now):
+        """Only withdraw an announcement with evidence covering the old start."""
+        old = self._announced
+        if not old:
+            return
+        if data.current_direction == self._noise or old <= now:
+            self._announced = None
+            return
+        if not data.current_direction:
+            return
+        slot = next_noise_slot(data, self._noise, now)
+        new = slot_start_datetime(slot) if slot else None
+        if new == old:
+            return
+        replacement = next(
+            (
+                s
+                for s in data.forecast_slots
+                if (bounds := s.bounds()) and bounds[0] <= old < bounds[1]
+            ),
+            None,
+        )
+        if not replacement or replacement.direction not in DIRECTION_OPTIONS:
+            return
+        if replacement.direction == self._noise and (not new or new > old):
+            return
+        payload = {
+            "old_start": old.isoformat(),
+            "new_start": new.isoformat() if new else None,
+            "noise_direction": self._noise,
+            "source": data.source,
+        }
+        if new:
+            payload["shift_minutes"] = round((new - old).total_seconds() / 60)
+        self._fire(EVENT_NOISE_RESCHEDULED if new else EVENT_NOISE_CANCELLED, payload)
+        self._announced = new
+        self._warned = {item for item in self._warned if item[0] != old}
 
     def update(
         self,
@@ -142,6 +197,9 @@ class FraEvents:
         now: datetime,
     ) -> None:
         """Compare successful polls, keeping the old direction across gaps."""
+        if self._failed:
+            self._fire(EVENT_DATA_RESTORED, {"source": data.source})
+            self._failed = False
         old = self._confirmed
         current = data.current_direction
         if current is not None:
@@ -190,23 +248,41 @@ class FraEvents:
                     },
                 )
 
+        self._revise_warning(data, now)
         self.check_warning(data, now, initial=previous is None)
 
     def check_warning(
         self, data: FraBetriebsrichtungData, now: datetime, *, initial: bool = False
     ) -> None:
         """Warn once per start, even if a forecast disappears and returns."""
-        self._warned = {start for start in self._warned if start >= now}
+        self._warned = {item for item in self._warned if item[0] >= now}
+        if data.current_direction == self._noise:
+            quiet = upcoming(data, now, self._noise, quiet=True)
+            if quiet and quiet != self._quiet:
+                lead = ceil((quiet - now).total_seconds() / 60)
+                if lead <= self._minutes:
+                    self._quiet = quiet
+                    if not initial:
+                        self._fire(
+                            EVENT_QUIET_WARNING,
+                            {
+                                "start": quiet.isoformat(),
+                                "starts_in_minutes": lead,
+                                "noise_direction": self._noise,
+                                "source": data.source,
+                            },
+                        )
         warning = noise_warning(data, self._noise, self._minutes, now)
         if warning is None:
             return
         slot, minutes = warning
         start = slot_start_datetime(slot)
-        if start is None or start in self._warned:
+        if start is None or (start, self._minutes) in self._warned:
             return
-        self._warned.add(start)
+        self._warned.add((start, self._minutes))
         if initial:
             return
+        self._announced = start
         self._fire(
             EVENT_NOISE_WARNING,
             {

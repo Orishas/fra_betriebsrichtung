@@ -12,6 +12,7 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorEntityDescription,
 )
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -44,6 +45,7 @@ from .entity import (
     suggested_object_id,
     without_none,
 )
+from .metrics import exposure, upcoming
 from .models import FraBetriebsrichtungData
 from .parser import normalize_direction
 
@@ -126,6 +128,20 @@ async def async_setup_entry(
         FraBetriebsrichtungSensor(coordinator, description) for description in SENSORS
     ]
     entities.append(FraNextAircraftNoiseSensor(entry, coordinator))
+    entities.extend(
+        FraMetricSensor(entry, coordinator, key)
+        for key in (
+            "next_change",
+            "next_quiet",
+            "noise_today",
+            "noise_forecast_today",
+            "noise_yesterday",
+            "noise_last_7_days",
+            "current_duration",
+            "data_source",
+            "last_success",
+        )
+    )
     async_add_entities(entities)
 
 
@@ -251,3 +267,67 @@ class FraNextAircraftNoiseSensor(
     def _noise_direction(self) -> str:
         """Return the configured local noise direction."""
         return configured_noise_direction(self._entry)
+
+
+class FraMetricSensor(CoordinatorEntity[FraBetriebsrichtungCoordinator], SensorEntity):
+    """Derived metrics sharing one coordinator, with optional diagnostics."""
+
+    _attr_has_entity_name = True
+
+    def __init__(self, entry, coordinator, key: str) -> None:
+        super().__init__(coordinator)
+        self._noise = configured_noise_direction(entry)
+        self._key = key
+        self._attr_translation_key = key
+        self._attr_unique_id = f"{DOMAIN}_{key}"
+        self._attr_device_info = device_info()
+        if key in ("next_change", "next_quiet", "last_success"):
+            self._attr_device_class = SensorDeviceClass.TIMESTAMP
+        elif key.startswith("noise_") or key == "current_duration":
+            self._attr_device_class = SensorDeviceClass.DURATION
+            self._attr_native_unit_of_measurement = (
+                "min" if key == "current_duration" else "h"
+            )
+        if key in ("data_source", "last_success"):
+            self._attr_entity_category = EntityCategory.DIAGNOSTIC
+            self._attr_entity_registry_enabled_default = False
+
+    @property
+    def suggested_object_id(self):
+        return suggested_object_id(self._key)
+
+    @property
+    def native_value(self):
+        data = self.coordinator.data
+        if data is None:
+            return None
+        now = dt_util.now()
+        if self._key == "data_source":
+            return data.source
+        if self._key == "last_success":
+            return (
+                datetime.fromisoformat(data.last_success) if data.last_success else None
+            )
+        if self._key == "current_duration":
+            if not data.current_direction or not data.current_since_start:
+                return None
+            return max(
+                0,
+                int(
+                    (
+                        now - datetime.fromisoformat(data.current_since_start)
+                    ).total_seconds()
+                    / 60
+                ),
+            )
+        if self._key in ("next_change", "next_quiet"):
+            return upcoming(data, now, self._noise, quiet=self._key == "next_quiet")
+        return exposure(data, now, self._noise, self._key)[0]
+
+    @property
+    def extra_state_attributes(self):
+        if self._key.startswith("noise_") and self.coordinator.data:
+            return exposure(
+                self.coordinator.data, dt_util.now(), self._noise, self._key
+            )[1]
+        return {}

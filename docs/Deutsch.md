@@ -232,6 +232,31 @@ actions:
       message: "Bei {{ fra.current_direction }} ist hier Fluglärm zu erwarten."
 ```
 
+### Weitere Sensoren und Events
+
+Die zusätzlichen Sensoren haben ebenfalls das Präfix `fra_betriebsrichtung_`.
+`next_change` benötigt eine durchgehende Prognose. `next_quiet` meldet
+den nächsten bekannten Beginn einer Ruhephase. `noise_today`,
+`noise_yesterday` und `noise_last_7_days` zeigen bestätigte Stunden
+für heute, gestern und die letzten 168 Stunden. `noise_forecast_today`
+gilt für den Rest des Frankfurter Tages. Prüfe bei Teilsummen
+`covered_minutes`, `coverage_percent` und `complete`. Ohne Abdeckung
+bleibt der Wert unbekannt. `current_duration` zählt Minuten.
+Die Diagnosesensoren `data_source`, `last_success` und der Binärsensor
+`fallback` sind anfangs deaktiviert.
+
+| Event | Auslöser |
+| --- | --- |
+| `fra_betriebsrichtung_noise_warning_cancelled` | Die Prognose zeigt am angekündigten Beginn Ruhe und keinen späteren Lärmbeginn. Eine Lücke genügt nicht. |
+| `fra_betriebsrichtung_noise_rescheduled` | Der angekündigte Beginn verschiebt sich. `old_start`, `new_start` und `shift_minutes` zeigen die Änderung. |
+| `fra_betriebsrichtung_data_unavailable` | Beide Quellen fallen nach einem erfolgreichen Abruf aus. Einmal pro Ausfall. |
+| `fra_betriebsrichtung_data_restored` | Erstmals liegen wieder brauchbare Daten vor. |
+| `fra_betriebsrichtung_quiet_warning` | Bei Fluglärm rückt eine Ruhephase ins Vorwarnfenster. |
+
+Auch ohne Zukunftsprognose bleiben bestätigte Stunden sichtbar. Rückdatierte
+Meldungen, die einen neueren Richtungswechsel überschreiben würden, werden
+zurückgehalten. Sie erscheinen in der Diagnose unter `data.errors`.
+
 ## Fehlersuche
 
 Beide Quellen werden zeitlich sortiert. Doppelte Messpunkte zählen einmal.

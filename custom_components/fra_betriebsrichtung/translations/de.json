@@ -53,6 +53,33 @@
       },
       "next_aircraft_noise": {
         "name": "Nächster Fluglärm"
+      },
+      "next_change": {
+        "name": "Nächster Richtungswechsel"
+      },
+      "next_quiet": {
+        "name": "Nächste Ruhephase"
+      },
+      "noise_today": {
+        "name": "Fluglärm heute bestätigt"
+      },
+      "noise_forecast_today": {
+        "name": "Fluglärm heute noch erwartet"
+      },
+      "noise_yesterday": {
+        "name": "Fluglärm gestern"
+      },
+      "noise_last_7_days": {
+        "name": "Fluglärm letzte 7 Tage"
+      },
+      "current_duration": {
+        "name": "Dauer der Betriebsrichtung"
+      },
+      "data_source": {
+        "name": "Datenquelle"
+      },
+      "last_success": {
+        "name": "Letzter erfolgreicher Abruf"
       }
     },
     "binary_sensor": {
@@ -61,6 +88,9 @@
       },
       "aircraft_noise_warning": {
         "name": "Fluglärmwarnung"
+      },
+      "fallback": {
+        "name": "Ersatzquelle aktiv"
       }
     }
   },

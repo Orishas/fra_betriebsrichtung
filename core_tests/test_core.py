@@ -40,6 +40,8 @@ async def _exercise_core(config_dir):
         "direction_changed",
         "noise_started",
         "noise_ended",
+        "data_unavailable",
+        "data_restored",
         "noise_warning",
         "forecast_changed",
         "source_changed",
@@ -95,7 +97,10 @@ async def _exercise_core(config_dir):
         entities = []
         for platform in (sensor, binary_sensor):
             await platform.async_setup_entry(hass, entry, entities.extend)
-        assert len(entities) == 5
+        assert len(entities) == 15
+        assert len({entity.unique_id for entity in entities}) == 15
+        assert entities[3].native_value is None
+        assert entities[6].native_value == 8
         await expect()
         warning = entities[-1]
         assert warning.is_on is False
@@ -165,11 +170,15 @@ async def _exercise_core(config_dir):
             await fra._async_handle_refresh(hass, SimpleNamespace(return_response=True))
         assert not warning.available
         tick(clock.return_value)
-        await expect()
+        await expect("data_unavailable")
         fetch.side_effect = [east]
         await coordinator.async_refresh()
         await expect(
-            "direction_changed", "noise_started", "source_changed", "forecast_changed"
+            "data_restored",
+            "direction_changed",
+            "noise_started",
+            "source_changed",
+            "forecast_changed",
         )
         # An expired primary slot must not hide a valid fallback.
         expired = east.replace(str(start), str(start - 86400))

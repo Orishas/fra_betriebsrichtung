@@ -124,6 +124,8 @@ class FraBetriebsrichtungCoordinator(DataUpdateCoordinator[FraBetriebsrichtungDa
             return data
 
         message = "; ".join(errors) if errors else "No usable operating direction data"
+        if self.data is not None:
+            self.events.failed()
         raise UpdateFailed(message)
 
     async def _fetch_text(self, url: str) -> str:

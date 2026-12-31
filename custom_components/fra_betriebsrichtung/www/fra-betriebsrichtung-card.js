@@ -5,7 +5,7 @@
  * automatically as a Lovelace resource. No build step, no dependencies.
  */
 
-const CARD_VERSION = "0.7.5";
+const CARD_VERSION = "0.8.0";
 const MINUTE_MS = 60000;
 const DAY_MS = 86400000;
 

@@ -343,6 +343,30 @@ and `noise_active`. A summary without timed slots can leave `forecast_direction`
 and `next_noise_slot` null. Only act on a positive match such as
 `{{ fra.noise_active is true }}`.
 
+### Additional metrics and events
+
+The added sensors use the same `fra_betriebsrichtung_` prefix. `next_change`
+requires continuous coverage. `next_quiet` reports the next known quiet start.
+`noise_today`, `noise_yesterday` and `noise_last_7_days` report confirmed
+hours, the last covering a rolling 168 hours. `noise_forecast_today` covers
+the remainder of the Frankfurt day. Check `coverage_percent`, `covered_minutes`
+and `complete` before using a partial total. Missing coverage means unknown.
+`current_duration` is measured in minutes. Diagnostic sensors `data_source`
+and `last_success` and binary sensor `fallback` start disabled.
+
+| Event | When it fires |
+| --- | --- |
+| `fra_betriebsrichtung_noise_warning_cancelled` | A forecast explicitly replaces a warned start with quiet operation and has no later noise start. |
+| `fra_betriebsrichtung_noise_rescheduled` | The next warned start moves. Includes `old_start`, `new_start` and signed `shift_minutes`. |
+| `fra_betriebsrichtung_data_unavailable` | Both sources fail after a successful update, once per outage. |
+| `fra_betriebsrichtung_data_restored` | The next usable update succeeds. |
+| `fra_betriebsrichtung_quiet_warning` | A known quiet start enters the warning window during noise. |
+
+When coverage is missing at the announced time no cancellation is inferred.
+An active observation remains visible without a forecast. A backdated report
+that would erase a newer opposing observation is quarantined. Review
+`data.errors` before using a conflicting report.
+
 ## Automation examples
 
 Paste each block into the YAML editor of a **separate automation**.

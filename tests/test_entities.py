@@ -360,7 +360,8 @@ def test_direction_changed_event_fires_once_for_real_change(monkeypatch) -> None
     events.update(initial, data, EARLY_NOW)
     events.update(data, data, EARLY_NOW)
 
-    assert len(bus.events) == 2
+    assert len(bus.events) == 3
+    assert bus.events[2][0].endswith("quiet_warning")
     event_type, event_data = bus.events[0]
     assert bus.events[1] == (EVENT_NOISE_STARTED, event_data)
     assert event_type == EVENT_DIRECTION_CHANGED
@@ -651,3 +652,50 @@ def test_equivalent_segments_and_shifted_forecasts():
     events.update(split, replace(data, forecast_slots=(later,)), EARLY_NOW)
     assert calls[0][1]["change_type"] == "timing"
     assert calls[0][1]["shift_minutes"] == 480
+
+
+def test_retract_only_announced_warnings_with_positive_evidence():
+    tracker, calls = _tracker()
+    data = _data()
+    tracker.update(None, data, EARLY_NOW.replace(hour=4))
+    tracker.check_warning(data, EARLY_NOW)
+    empty = replace(data, forecast_slots=())
+    tracker.update(data, empty, EARLY_NOW)
+    assert not any(name.endswith("cancelled") for name, _ in calls)
+    changed = replace(_slots()[0], direction=DIRECTION_BR25)
+    tracker.update(empty, replace(data, forecast_slots=(changed,)), EARLY_NOW)
+    assert calls[-1][0].endswith("noise_warning_cancelled")
+
+
+def test_announced_warning_shift_and_quiet():
+    tracker, calls = _tracker()
+    data = _data()
+    tracker.update(None, data, EARLY_NOW.replace(hour=4))
+    tracker.check_warning(data, EARLY_NOW)
+    moved = replace(_slots()[1], direction=DIRECTION_BR07)
+    revised = replace(
+        data, forecast_slots=(replace(_slots()[0], direction=DIRECTION_BR25), moved)
+    )
+    tracker.update(data, revised, EARLY_NOW)
+    assert calls[-1][0].endswith("noise_rescheduled")
+    assert calls[-1][1]["shift_minutes"] == 480
+    tracker.check_warning(
+        replace(data, current_direction=DIRECTION_BR07), AFTERNOON_NOW
+    )
+    assert calls[-1][0].endswith("quiet_warning")
+
+
+def test_partial_history_keeps_missing_hours_unknown():
+    from custom_components.fra_betriebsrichtung.history import Observation
+    from custom_components.fra_betriebsrichtung.metrics import exposure
+
+    data = _data()
+    assert exposure(data, MIDDAY_NOW, DIRECTION_BR07, "noise_today")[0] is None
+    data = replace(
+        data,
+        observed_periods=(
+            Observation(MIDDAY_NOW.replace(hour=8), MIDDAY_NOW, DIRECTION_BR07),
+        ),
+    )
+    hours, attrs = exposure(data, MIDDAY_NOW, DIRECTION_BR07, "noise_today")
+    assert hours == 4 and not attrs["complete"] and attrs["covered_minutes"] == 240
