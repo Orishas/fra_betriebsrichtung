@@ -75,10 +75,10 @@ stateDiagram-v2
     uncertain --> announced : confirmed or rescheduled
     uncertain --> cancelled : contrary evidence
     announced --> cancelled : contrary evidence
-    cancelled --> announced : original start returns
+    cancelled --> announced : any linked future start returns
     announced --> [*] : start reached
     uncertain --> [*] : start reached
-    cancelled --> [*] : start reached
+    cancelled --> [*] : last linked start reached
 ```
 
 A cancelled 14:00 start remains eligible for restoration until 14:00, even
@@ -96,12 +96,36 @@ keeps the original notice uncertain. It cannot silently move to 14:15.
 | `fra_betriebsrichtung_noise_warning_restored` | The explicitly cancelled noise start returns before it is due. | `start`, `starts_in_minutes` |
 | `fra_betriebsrichtung_quiet_warning_restored` | The explicitly cancelled quiet start returns before it is due. | `start`, `starts_in_minutes` |
 
-Moving 14:00 → 14:15 → 14:00 produces two revisions. Each start and threshold
-can trigger a warning only once. A positive shift means later. A different
-start after an explicit cancellation begins a new lifecycle. A gap or a mixed
-reading at the old start cannot establish cancellation. A complete outage
-pauses local warning checks. A forecast without a confirmed direction cannot
-issue a warning. A card override has no effect on events.
+### Warning states and revisions
+
+| State | Meaning | What an automation sees |
+| --- | --- | --- |
+| No active warning | No threshold was announced or the phase ended. | No advisory attributes. A first poll records already due thresholds silently. |
+| `announced` | A threshold was announced, a start moved or an earlier start returned. | Sensor attributes and the corresponding warning, rescheduling or restoration event. |
+| `uncertain` | The old start lacks decisive evidence. | The original time and ID remain visible. A gap alone produces no cancellation. |
+| `cancelled` | Contrary evidence withdrew the notice, or another cancelled cycle took priority. | A cancellation event removes the notice. This state is stored internally and is absent from the active sensor attributes. |
+
+A complete outage pauses local checks. A forecast without a confirmed direction
+cannot issue a warning. A dashboard override has no effect on events.
+Changing between uncertain and announced without a new message does not
+increment the revision. A positive shift means later.
+
+With a 60-minute lead and the first warning at 13:20, moving 14:00 → 14:15 →
+14:00 over the next two minutes produces two rescheduling events and four
+messages in total. Revision 1 announces 14:00, revision 2 moves it to 14:15,
+revision 3 announces that newly due start and revision 4 moves it back.
+Each start and threshold can trigger a warning only once.
+
+If the forecast instead cancels 14:15 after revision 3, revision 4 dismisses
+the notification. A return to 14:00 before it is due restores the same ID at
+revision 5, even after a reload. Each cancelled cycle remembers its distinct
+starts until the last one is due. An unrelated start begins a new cycle.
+Older stores cannot reconstruct earlier starts that were never saved.
+
+The diagnostics field `active_warning` shows kind, state, revision, current
+start, the number of distinct earlier starts (`previous_start_count`) and
+consumed lead times for this start (`sent_thresholds`, in minutes). It is
+null without an active advisory. IDs and previous timestamps are omitted.
 
 ### Example of a restored noise warning
 
@@ -152,6 +176,45 @@ actions:
           title: "FRA"
           message: >-
             Possible noise from
+            {{ as_local(as_datetime(trigger.event.data.new_start | default(trigger.event.data.start))).strftime('%d.%m. %H:%M') }}
+            (revision {{ trigger.event.data.revision }}).
+```
+
+### Follow a quiet period through cancellation and return
+
+This second automation tracks quiet forecasts independently. A change to a
+previously announced time updates the same notification, including after
+multiple shifts, explicit cancellation and a restart.
+
+```yaml
+alias: "FRA – Follow a quiet period"
+mode: queued
+triggers:
+  - trigger: event
+    event_type: fra_betriebsrichtung_quiet_warning
+  - trigger: event
+    event_type: fra_betriebsrichtung_quiet_rescheduled
+  - trigger: event
+    event_type: fra_betriebsrichtung_quiet_warning_cancelled
+  - trigger: event
+    event_type: fra_betriebsrichtung_quiet_warning_restored
+actions:
+  - variables:
+      notice: "fra_{{ trigger.event.data.warning_id }}"
+  - if:
+      - condition: template
+        value_template: "{{ trigger.event.event_type.endswith('_cancelled') }}"
+    then:
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: "{{ notice }}"
+    else:
+      - action: persistent_notification.create
+        data:
+          notification_id: "{{ notice }}"
+          title: "FRA"
+          message: >-
+            Quiet expected from
             {{ as_local(as_datetime(trigger.event.data.new_start | default(trigger.event.data.start))).strftime('%d.%m. %H:%M') }}
             (revision {{ trigger.event.data.revision }}).
 ```

@@ -304,7 +304,7 @@ Here is one example of a `slots` value.
 ## Events
 
 The [complete event reference](docs/Events.md) lists all 15 triggers, payloads
-and an example automation for updating one notification in place.
+and example automations for updating noise and quiet notifications in place.
 Warning events carry a stable `warning_id` and an increasing `revision` across
 reloads with the same settings. A gap can make a warning uncertain. The warning
 sensor exposes the active ID, revision, kind, start and state.
@@ -375,8 +375,11 @@ only the shortest due threshold fires. Filter on `warning_minutes` if
 an automation needs just one threshold. A start already inside the window at setup is silent.
 Repeated updates for that start and threshold stay silent, even if a slot disappears and
 returns. A new start can trigger a warning. A move from 14:00 to 15:00
-and back to 14:00 emits two revisions without repeating a previously sent
-14:00 warning for the same threshold. A forecast that
+and back to 14:00 emits two rescheduling events without repeating a previously sent
+14:00 warning for the same threshold. Each message increments the revision,
+including any newly due warning. If a cancellation intervenes, a previously
+announced start can restore the same notification before that start is due.
+A forecast that
 includes both directions can trigger a warning, but cannot confirm a switch.
 
 Forecast comparisons ignore changes to publication time alone. Summary
@@ -561,7 +564,9 @@ Actions. With the test dependencies installed, run
 | All entities unavailable | Try [refresh](#service-action), then check the Home Assistant logs and integration diagnostics. Changes to the public HTML may affect parsing. |
 
 Under **Settings > Devices & services**, open FRA Betriebsrichtung and
-download diagnostics. `data.fallback_used` indicates that fallback data
+download diagnostics. The top-level `active_warning` describes the active
+advisory, including its state, revision and consumed thresholds. See the
+[event reference](docs/Events.md) for field meanings. `data.fallback_used` indicates that fallback data
 contributed. `data.last_success` and `data.errors` describe the last successful
 update. Check top-level `last_update_success` for the latest poll. If no update has succeeded, `data` can be null.
 

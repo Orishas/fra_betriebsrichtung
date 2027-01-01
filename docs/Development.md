@@ -1,6 +1,6 @@
 # Upgrading and validating FRA Betriebsrichtung
 
-## Upgrade from v0.7.4, v1.0.0, v1.0.1, v1.0.2 or v1.0.3
+## Upgrade from v0.7.4, v1.0.0, v1.0.1, v1.0.2, v1.0.3 or v1.0.4
 
 1. Back up the Home Assistant configuration and local storage. Record the current
    entity IDs, direction option, warning window and any custom card settings.
@@ -60,8 +60,13 @@ The test evaluates 17,520 half-hour steps including the outage and checks
 stale forecasts twice at the same boundary. It batches disk writes between
 weekly checkpoints and reloads the history and prediction samples from
 Home Assistant storage. Production storage writes are unchanged.
-Core tests render both event guide templates using real event payloads.
-It cannot establish live forecast accuracy or prove delivery of automations.
+The simulation cannot establish live forecast accuracy or prove notification delivery.
+
+The state tests exercise 256 four-step sequences per warning kind after
+announcing both starts. They check repeated ticks, gaps, cancellation and
+return. Core tests render the noise and quiet templates in both languages
+against emitted events across two store reloads. The optional
+`previous_starts` list defaults to empty when loading a v1.0.4 record.
 
 - Observe a test installation for four weeks. Log Core version, date, confirmed
   switches in both directions, warning thresholds and actual notification times.

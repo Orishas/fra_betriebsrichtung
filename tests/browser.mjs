@@ -440,6 +440,56 @@ try {
     );
     await audit();
     await snap("compact-repeat-");
+    for (const minute of [215, 1224]) {
+      await card.evaluate((c, m) => {
+        const at = (n) => +new Date(2026, 6, 9, 0, n);
+        Date.now = () => at(m);
+        const f = c._hass.states["sensor.fra_betriebsrichtung_forecast"];
+        f.attributes.slots = [
+          {
+            start: new Date(at(0)).toISOString(),
+            end: new Date(at(1440)).toISOString(),
+            direction: "BR 07",
+          },
+        ];
+        c.setConfig({
+          layout: "days",
+          days: 1,
+          include_current: false,
+          show_footer: false,
+        });
+      }, minute);
+      const row = card.locator(".row");
+      await row
+        .locator(minute === 215 ? "[data-track]" : "button.seg.past")
+        .focus();
+      if (minute === 215) await page.keyboard.press("ArrowLeft");
+      await card.evaluate((c) => {
+        const next = Date.now() + 60000;
+        Date.now = () => next;
+        c._renderIfChanged();
+      });
+      const chosen =
+        minute === 215
+          ? "button.seg.past:focus"
+          : "[data-track]:focus .seg.past.selected";
+      assert.equal(await row.locator(chosen).count(), 1);
+      assert(await card.locator(".tooltip").isVisible());
+      if (width === 1440) {
+        const keyboardLabel = await card.locator(".tooltip").innerText();
+        await row.locator(".seg:not(.past)").hover();
+        await page.mouse.move(1, 1);
+        assert(await card.locator(".tooltip").isVisible());
+        assert.equal(await card.locator(".tooltip").innerText(), keyboardLabel);
+      }
+      await snap("focus" + minute + "-");
+      await page.keyboard.press("ArrowRight");
+      assert.equal(
+        await row.locator(".seg:not(.past):is(:focus,.selected)").count(),
+        1,
+      );
+      await audit();
+    }
     assert.deepEqual(errors, []);
     console.log(width, "ok");
     await page.close();

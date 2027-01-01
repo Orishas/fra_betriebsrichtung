@@ -27,6 +27,9 @@ async def async_get_config_entry_diagnostics(
     data = coordinator.data
     return {
         "domain": DOMAIN,
+        "active_warning": coordinator.events.warning_diagnostics
+        if hasattr(coordinator, "events")
+        else None,
         "last_update_success": getattr(coordinator, "last_update_success", None),
         "options": {
             CONF_EXTRA_WARNINGS: entry.options.get(CONF_EXTRA_WARNINGS, []),

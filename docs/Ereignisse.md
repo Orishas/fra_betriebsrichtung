@@ -63,10 +63,10 @@ stateDiagram-v2
     uncertain --> announced : bestätigt oder verschoben
     uncertain --> cancelled : eindeutiger Gegenbeleg
     announced --> cancelled : eindeutiger Gegenbeleg
-    cancelled --> announced : ursprünglicher Beginn kehrt zurück
+    cancelled --> announced : zugehöriger zukünftiger Beginn kehrt zurück
     announced --> [*] : Beginn erreicht
     uncertain --> [*] : Beginn erreicht
-    cancelled --> [*] : Beginn erreicht
+    cancelled --> [*] : letzter zugehöriger Beginn erreicht
 ```
 
 Eine Absage für 14 Uhr bleibt bis 14 Uhr gespeichert, auch wenn zwischenzeitlich
@@ -95,6 +95,38 @@ Warnung korrigieren. Bereits fällige Schwellen werden nicht nachgemeldet.
 Eine neue Lärmrichtung oder Hauptwarnzeit setzt beide Warnarten zurück.
 Zusätzliche Vorlaufzeiten betreffen nur Lärm. Das Entfernen der Integration
 löscht die gespeicherten Warnungen.
+
+## Warnungszustände und Revisionen
+
+| Zustand | Bedeutung | Sichtbar für Automationen |
+| --- | --- | --- |
+| Keine aktive Warnung | Noch keine Meldung oder Phase beendet. | Keine Warnungsattribute. Bereits fällige Schwellen bleiben beim ersten Abruf still. |
+| `announced` | Eine Warnung wurde gemeldet, verschoben oder wiederhergestellt. | Aktive Warnungsattribute und das jeweilige Ereignis. |
+| `uncertain` | Der bisherige Beginn ist unklar. | Beginn und ID bleiben erhalten. Eine Lücke allein löst keine Absage aus. |
+| `cancelled` | Ein Gegenbeleg oder die Rückkehr einer anderen Warnung hebt die Meldung auf. | Absageereignis. Dieser Zustand bleibt intern gespeichert und erscheint nicht als aktive Warnung am Sensor. |
+
+Ein vollständiger Ausfall unterbricht die lokalen Prüfungen. Die Rückkehr
+von `uncertain` zu `announced` ohne neue Nachricht erhöht die Revision nicht.
+
+Bei 60 Minuten Vorlauf und einer ersten Warnung um 13:20 Uhr ergeben sich
+für 14:00 → 14:15 → 14:00 innerhalb der folgenden zwei Minuten zwei
+Verschiebungsereignisse und vier Nachrichten. Revision 1 kündigt 14 Uhr an,
+Revision 2 verschiebt auf 14:15 Uhr, Revision 3 meldet den neu fälligen
+Beginn und Revision 4 verschiebt zurück. Dieselbe Schwelle wird für 14 Uhr
+kein zweites Mal gemeldet.
+
+Entfällt 14:15 Uhr nach Revision 3, entfernt Revision 4 die Benachrichtigung.
+Kehrt 14 Uhr rechtzeitig zurück, stellt Revision 5 dieselbe ID wieder her,
+auch nach einem Neustart. Alle zugehörigen Startzeiten einer abgesagten
+Warnung bleiben bis zum letzten Termin gespeichert. Ein unabhängiger Beginn
+startet einen neuen Verlauf. Frühere Versionen haben ältere Termine unter
+Umständen nicht gespeichert. Diese lassen sich beim Update nicht nachholen.
+
+Die Diagnose enthält unter `active_warning` die Art, den Zustand, die
+Revision, den aktuellen Beginn, die Anzahl anderer bisheriger Startzeiten
+(`previous_start_count`) und die bereits berücksichtigten Vorlaufzeiten
+für diesen Beginn (`sent_thresholds`, Minuten). Ohne aktive Warnung ist der
+Wert null. Die ID und frühere Zeitstempel werden ausgelassen.
 
 ## Eine Benachrichtigung je Warnung
 
@@ -130,6 +162,45 @@ actions:
           title: "FRA"
           message: >-
             Fluglärm möglich ab
+            {{ as_local(as_datetime(trigger.event.data.new_start | default(trigger.event.data.start))).strftime('%d.%m. %H:%M') }}
+            (Revision {{ trigger.event.data.revision }}).
+```
+
+## Ruhephase über Absage und Rückkehr verfolgen
+
+Die zweite Automation verfolgt Ruhephasen unabhängig von Lärmwarnungen.
+Auch nach mehreren Verschiebungen, einer Absage und einem Neustart erscheint
+bei Rückkehr eines früheren Beginns die Meldung mit derselben ID.
+
+```yaml
+alias: "FRA – Ruhephase verfolgen"
+mode: queued
+triggers:
+  - trigger: event
+    event_type: fra_betriebsrichtung_quiet_warning
+  - trigger: event
+    event_type: fra_betriebsrichtung_quiet_rescheduled
+  - trigger: event
+    event_type: fra_betriebsrichtung_quiet_warning_cancelled
+  - trigger: event
+    event_type: fra_betriebsrichtung_quiet_warning_restored
+actions:
+  - variables:
+      notice: "fra_{{ trigger.event.data.warning_id }}"
+  - if:
+      - condition: template
+        value_template: "{{ trigger.event.event_type.endswith('_cancelled') }}"
+    then:
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: "{{ notice }}"
+    else:
+      - action: persistent_notification.create
+        data:
+          notification_id: "{{ notice }}"
+          title: "FRA"
+          message: >-
+            Ruhe erwartet ab
             {{ as_local(as_datetime(trigger.event.data.new_start | default(trigger.event.data.start))).strftime('%d.%m. %H:%M') }}
             (Revision {{ trigger.event.data.revision }}).
 ```
