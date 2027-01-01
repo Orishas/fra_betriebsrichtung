@@ -53,8 +53,8 @@ class FraBetriebsrichtungCard extends FraViews {
     const c = this._config;
     return Math.ceil(
       ((c.show_header ? 48 : 0) +
-        (c.show_hero ? 210 : 0) +
-        (c.show_phases ? 64 : 0) +
+        (c.include_current && c.show_hero ? 210 : 0) +
+        (c.include_current && c.show_hero && c.show_phases ? 64 : 0) +
         (c.layout === "days" ? c.days * 36 : 68) +
         100) /
         50,
@@ -137,10 +137,15 @@ class FraBetriebsrichtungCard extends FraViews {
   _noiseDirection(entities) {
     const configured = this._config.noise_direction;
     const sensor = this._hass.states[entities.noise];
+    const forecast = this._hass.states[entities.forecast];
     const automatic =
       sensor && !["unknown", "unavailable"].includes(sensor.state)
         ? sensor.attributes.noise_direction
-        : null;
+        : forecast &&
+            !["unknown", "unavailable"].includes(forecast.state) &&
+            (!this._config.noise_entity || sensor)
+          ? forecast.attributes.noise_direction
+          : null;
     const direction = configured === "auto" ? automatic : configured;
     return ["BR 07", "BR 25"].includes(direction) ? direction : null;
   }
@@ -152,10 +157,16 @@ class FraBetriebsrichtungCard extends FraViews {
     if (!hass) {
       return;
     }
-    const resolved = entities || this._entities();
+    const selectedEntities = entities || this._entities();
+    const resolved = this._config.include_current
+      ? selectedEntities
+      : { ...selectedEntities, current: undefined };
     const now = Date.now();
 
     const missing = ["direction_entity", "forecast_entity", "noise_entity"]
+      .filter(
+        (key) => key !== "direction_entity" || this._config.include_current,
+      )
       .map((key) => this._config[key])
       .filter((id) => id && !hass.states[id])
       .map((id) =>
@@ -228,6 +239,7 @@ class FraBetriebsrichtungCard extends FraViews {
         }
         </div>
         ${missing || hint ? `<div class="empty" role="status">${missing} ${hint}</div>` : ""}
+        ${hasForecast && (!resolved.current || !this._config.show_hero) ? this._forecastLabel(resolved) : ""}
         ${body}
         ${this._config.show_legend && (hasForecast || hasHistory) ? this._legendHtml() : ""}
         ${this._qualityHtml(resolved, timeline, now)}

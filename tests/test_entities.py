@@ -714,3 +714,67 @@ def test_multiple_explicit_alerts_do_not_repeat():
     for h, m in [(4, 0), (4, 1), (5, 0), (5, 1), (5, 45), (5, 46)]:
         tracker.check_warning(data, EARLY_NOW.replace(hour=h, minute=m))
     assert calls == [120, 60, 15]
+
+
+def test_warning_returning_to_prior_start_preserves_threshold_history():
+    tracker, calls = _tracker()
+    data = _data()
+    first, second = _slots()
+    delayed = replace(
+        data,
+        forecast_slots=(
+            replace(first, direction=DIRECTION_BR25),
+            replace(second, direction=DIRECTION_BR07),
+        ),
+    )
+    tracker.update(None, data, EARLY_NOW.replace(hour=4))
+    tracker.check_warning(data, EARLY_NOW)
+    tracker.update(data, delayed, EARLY_NOW)
+    tracker.update(delayed, data, EARLY_NOW)
+    assert sum(name == EVENT_NOISE_WARNING for name, _ in calls) == 1
+    assert [p["shift_minutes"] for n, p in calls if n.endswith("rescheduled")] == [
+        480,
+        -480,
+    ]
+
+
+def test_split_does_not_mask_later_direction_change():
+    tracker, calls = _tracker()
+    first, second = _slots()
+    change = replace(second, direction=DIRECTION_BR07)
+    revised = replace(
+        _data(),
+        forecast_slots=(
+            replace(first, end="10:00", end_iso="2026-04-22T10:00:00+02:00"),
+            replace(first, start="10:00", start_iso="2026-04-22T10:00:00+02:00"),
+            change,
+        ),
+    )
+    tracker.update(_data(), revised, EARLY_NOW)
+    event = calls[0][1]
+    assert event["change_type"] == "direction"
+    assert event["previous_direction"] == DIRECTION_BR25
+    assert event["new_direction"] == DIRECTION_BR07
+    assert event["first_changed_slot"] == change.as_dict()
+    assert len(event["new_slots"]) == 3
+
+
+def test_adjacent_identical_forecasts_do_not_restart_noise_or_quiet():
+    from custom_components.fra_betriebsrichtung.metrics import upcoming
+
+    first, second = _slots()
+    continuation = replace(second, direction=DIRECTION_BR07)
+    data = replace(_data(), forecast_slots=(first, continuation))
+    tracker, calls = _tracker()
+    tracker.check_warning(data, AFTERNOON_NOW)
+    assert not calls
+    assert next_noise_slot(data, DIRECTION_BR07, AFTERNOON_NOW) is None
+    boundary = AFTERNOON_NOW.replace(hour=14, minute=0)
+    assert upcoming(data, boundary, DIRECTION_BR25, quiet=True) is None
+    gap = replace(continuation, start="14:15", start_iso="2026-04-22T14:15:00+02:00")
+    assert (
+        next_noise_slot(
+            replace(data, forecast_slots=(first, gap)), DIRECTION_BR07, AFTERNOON_NOW
+        )
+        == gap
+    )

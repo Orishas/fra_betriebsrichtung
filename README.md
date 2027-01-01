@@ -114,7 +114,11 @@ Assistant storage. They survive direction changes and restarts. Removing
 the entry removes its history store. Earlier switches cannot be reconstructed
 from the current direction alone. Unobserved time can still use a forecast
 where available. A source outage never extends an observation on its own.
-Set `include_current: false` for forecast data alone.
+Set `include_current: false` for a forecast-only timeline. The current
+direction, duration, status badge, observations and weekly chart are hidden.
+If the current reading disappears, automatic mode can still use the configured
+noise direction from the forecast sensor for historical totals. The wind
+model cannot confirm the current direction.
 
 The headline flags active transitions, conflicts and gaps. A countdown
 requires continuous coverage up to the expected change.
@@ -183,7 +187,7 @@ not exact switch times or sound levels.
 | `show_history` | boolean | `false` | Expandable history for today and six previous days |
 | `show_quality` | boolean | `true` | Coverage status and sampled forecast matches |
 | `show_footer` | boolean | `true` | Source and update time |
-| `include_current` | boolean | `true` | Include the current and previously observed periods |
+| `include_current` | boolean | `true` | Show current status and observed periods |
 | `noise_direction` | `auto` \| `BR 07` \| `BR 25` | `auto` | Override the direction for this card only |
 | `forecast_entity` | entity id | auto | Forecast sensor |
 | `direction_entity` | entity id | auto | Current direction sensor |
@@ -232,7 +236,7 @@ entities:
 | --- | --- | --- | --- |
 | `sensor.fra_betriebsrichtung_current_direction` | Operating direction | `BR 07` / `BR 25` | Current operating direction |
 | `sensor.fra_betriebsrichtung_forecast` | Forecast | Direction, transition or summary | Next start, then the final active slot until it ends, or a summary for text-only forecasts |
-| `sensor.fra_betriebsrichtung_next_aircraft_noise` | Next aircraft noise | timestamp | Start of the next forecast slot matching your noise direction |
+| `sensor.fra_betriebsrichtung_next_aircraft_noise` | Next aircraft noise | timestamp | Start of the next forecast phase matching your noise direction |
 | `binary_sensor.fra_betriebsrichtung_aircraft_noise` | Aircraft noise | `on` / `off` | Current direction matches your configured noise direction |
 | `binary_sensor.fra_betriebsrichtung_aircraft_noise_warning` | Aircraft noise warning | `on` / `off` | Aircraft noise is forecast within your warning window |
 
@@ -250,7 +254,7 @@ Assistant or the integration is removed and added again.
 | Entity | Attributes |
 | --- | --- |
 | `sensor.fra_betriebsrichtung_current_direction` | `label`, `current_since_start`, `current_duration_minutes`, `observed_periods`, `source`, `last_update` |
-| `sensor.fra_betriebsrichtung_forecast` | `next_slot`, `slots`, `observed_periods` (when current data is missing), `source`, `last_update` |
+| `sensor.fra_betriebsrichtung_forecast` | `next_slot`, `slots`, `noise_direction`, `matching_samples`, `verified_samples`, `observed_periods` (when current data is missing), `source`, `last_update` |
 | `sensor.fra_betriebsrichtung_next_aircraft_noise` | `noise_direction`, `direction`, `from`, `to`, `date`, `end`, `source`, `last_update` |
 | `binary_sensor.fra_betriebsrichtung_aircraft_noise` | `noise_direction`, `current_direction`, `source`, `last_update` |
 | `binary_sensor.fra_betriebsrichtung_aircraft_noise_warning` | `warning_minutes`, `starts_in_minutes`, `noise_direction`, `next_slot`, `source`, `last_update` |
@@ -305,7 +309,7 @@ intermediate changes or their exact times.
 | --- | --- | --- |
 | `fra_betriebsrichtung_noise_started` | Confirmed direction changes to your configured noise direction | Same seven fields as `direction_changed`, with `noise_active` true |
 | `fra_betriebsrichtung_noise_ended` | Confirmed direction changes away from your noise direction | Same fields, with `noise_active` false |
-| `fra_betriebsrichtung_noise_warning` | The next matching slot enters the warning window while the current direction is known and quiet | `current_direction`, `noise_direction`, `warning_minutes`, `starts_in_minutes`, `next_slot`, `source`, `last_update` |
+| `fra_betriebsrichtung_noise_warning` | The next matching phase enters the warning window while the current direction is known and quiet | `current_direction`, `noise_direction`, `warning_minutes`, `starts_in_minutes`, `next_slot`, `source`, `last_update` |
 | `fra_betriebsrichtung_forecast_changed` | Forecast slots change, appear or disappear, or the direction in a summary-only forecast changes | `old_slots`, `new_slots`, `old_summary_direction`, `new_summary_direction`, `source`, `last_update` |
 | `fra_betriebsrichtung_source_changed` | The source or combination of sources supplying usable data changes | `old_source`, `new_source`, `fallback_used`, `last_update` |
 
@@ -315,7 +319,11 @@ and gaps. The original slot lists remain available. Additional fields are
 `change_type` (`added`, `removed`, `timing`, `direction` or `summary`),
 `first_changed_slot`, `previous_direction`, `new_direction` and
 `affects_next_noise`. For summary changes the slot is null. The flag compares
-the next matching forecast interval for your configured noise direction.
+the next matching phase and the end of any running noise phase.
+Adjacent slots with the same direction form a single phase. Extra sample
+boundaries do not restart warnings or hide later changes. Gaps separate phases.
+The forecast sensor keeps the original `slots` and `next_slot`. The next-noise
+sensor, warning events and refresh result use phase boundaries.
 
 Noise refers to your integration setting, independent of dashboard overrides.
 Start and end events reflect the confirmed operating direction.
@@ -328,7 +336,9 @@ once a minute. If a late forecast crosses several thresholds at once,
 only the shortest due threshold fires. Filter on `warning_minutes` if
 an automation needs just one threshold. A start already inside the window at setup is silent.
 Repeated updates for that start and threshold stay silent, even if a slot disappears and
-returns. A rescheduled start can produce another warning. A forecast that
+returns. A new start can trigger a warning. A move from 14:00 to 15:00
+and back to 14:00 emits two revisions without repeating a previously sent
+14:00 warning for the same threshold. A forecast that
 includes both directions can trigger a warning, but cannot confirm a switch.
 
 Forecast comparisons ignore changes to publication time alone. Summary
@@ -527,7 +537,7 @@ See the [upgrade and field test guide](docs/Development.md) and
 `node scripts/build_card.mjs` to update the bundled resource.
 
 Use Python 3.14 and Node.js 24 as in the [test workflow](.github/workflows/tests.yml).
-Install Home Assistant Core, beautifulsoup4 and pytest in a virtual environment.
+Install Home Assistant Core, beautifulsoup4, pytest, Ruff and coverage in a virtual environment. CI requires at least 90% Python line coverage.
 The preview uses simulated entities and does not connect to your HA instance.
 
 ```bash

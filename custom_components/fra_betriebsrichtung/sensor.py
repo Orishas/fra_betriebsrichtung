@@ -127,7 +127,10 @@ async def async_setup_entry(
     """Set up FRA Betriebsrichtung sensors."""
     coordinator = entry.runtime_data.coordinator
     entities: list[SensorEntity] = [
-        FraBetriebsrichtungSensor(coordinator, description) for description in SENSORS
+        FraBetriebsrichtungSensor(
+            coordinator, description, configured_noise_direction(entry)
+        )
+        for description in SENSORS
     ]
     entities.append(FraNextAircraftNoiseSensor(entry, coordinator))
     entities.extend(
@@ -159,10 +162,12 @@ class FraBetriebsrichtungSensor(
         self,
         coordinator: FraBetriebsrichtungCoordinator,
         description: FraSensorEntityDescription,
+        noise_direction: str | None = None,
     ) -> None:
         """Initialize the sensor."""
         super().__init__(coordinator)
         self.entity_description = description
+        self._noise = noise_direction
         self._attr_unique_id = f"{DOMAIN}_{description.key}"
         self._attr_device_info = device_info()
 
@@ -188,7 +193,10 @@ class FraBetriebsrichtungSensor(
         """Return entity attributes."""
         if self.coordinator.data is None:
             return {}
-        return self.entity_description.attrs_fn(self.coordinator.data)
+        attrs = self.entity_description.attrs_fn(self.coordinator.data)
+        if self.entity_description.key == "forecast" and self._noise:
+            attrs[ATTR_NOISE_DIRECTION] = self._noise
+        return attrs
 
 
 def _short_state(value: str | None) -> str | None:

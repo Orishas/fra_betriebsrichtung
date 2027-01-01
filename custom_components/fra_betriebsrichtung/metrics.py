@@ -15,10 +15,9 @@ def upcoming(
     """Find a future quiet phase or the first continuously covered change."""
     instant = now.astimezone(UTC)
     covered = instant
-    previous = None
     if not quiet and not data.current_direction:
         return None
-    for slot in data.forecast_slots:
+    for slot in data.phases:
         bounds = slot.bounds()
         if not bounds or bounds[1] <= instant:
             continue
@@ -27,17 +26,12 @@ def upcoming(
             return None
         if start >= instant:
             if quiet:
-                if (
-                    slot.direction in DIRECTION_OPTIONS
-                    and slot.direction != noise
-                    and (previous != slot.direction or start > covered)
-                ):
+                if slot.direction in DIRECTION_OPTIONS and slot.direction != noise:
                     return start
             elif slot.direction != data.current_direction:
                 return start
         elif not quiet and slot.direction != data.current_direction:
             return None
-        previous = slot.direction
         covered = end
     return None
 
