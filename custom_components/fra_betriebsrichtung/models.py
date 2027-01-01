@@ -74,6 +74,24 @@ class FraBetriebsrichtungData:
     verification: tuple[int, int] = (0, 0)
 
     @property
+    def phases(self) -> tuple[ForecastSlot, ...]:
+        """Coalesce adjacent samples of one direction without bridging gaps."""
+        phases: list[ForecastSlot] = []
+        previous_end = None
+        for slot in self.forecast_slots:
+            bounds = slot.bounds()
+            if (
+                bounds
+                and bounds[0] == previous_end
+                and phases[-1].direction == slot.direction
+            ):
+                phases[-1] = replace(phases[-1], end=slot.end, end_iso=slot.end_iso)
+            else:
+                phases.append(slot)
+            previous_end = bounds[1] if bounds else None
+        return tuple(phases)
+
+    @property
     def primary_ok(self) -> bool | None:
         """Return whether the primary source was usable."""
         return self.health.primary_ok

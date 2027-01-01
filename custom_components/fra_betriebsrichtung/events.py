@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from datetime import UTC, datetime
 from itertools import zip_longest
 from math import ceil
@@ -27,6 +26,7 @@ from .entity import (
     first_forecast_slot,
     next_noise_slot,
     noise_warning,
+    slot_matches_direction,
     slot_start_datetime,
 )
 from .metrics import upcoming
@@ -37,24 +37,6 @@ from .parser import normalize_direction
 def _summary_direction(data: FraBetriebsrichtungData) -> str | None:
     """Ignore publication timestamps and introductory text when comparing forecasts."""
     return None if data.forecast_slots else normalize_direction(data.forecast_summary)
-
-
-def _continuous(data: FraBetriebsrichtungData) -> FraBetriebsrichtungData:
-    """Compare phases independently of source sampling boundaries."""
-    phases: list[ForecastSlot] = []
-    for slot in data.forecast_slots:
-        bounds = slot.bounds()
-        if not bounds:
-            continue
-        if (
-            phases
-            and phases[-1].direction == slot.direction
-            and phases[-1].bounds()[1] == bounds[0]
-        ):
-            phases[-1] = replace(phases[-1], end=slot.end, end_iso=slot.end_iso)
-        else:
-            phases.append(slot)
-    return replace(data, forecast_slots=tuple(phases))
 
 
 def _forecast_change(
@@ -80,43 +62,69 @@ def _forecast_change(
             ),
         }
 
-    def remaining(snapshot):
-        for slot in snapshot.forecast_slots:
+    def remaining(snapshot: FraBetriebsrichtungData):
+        for slot in snapshot.phases:
             if (bounds := slot.bounds()) and bounds[1] > instant:
-                yield (max(instant, bounds[0]), bounds[1], slot.direction), slot
+                yield max(instant, bounds[0]), bounds[1], slot.direction
 
-    # Collapse adjacent equal samples for comparison, but retain the first
-    # changed source interval and the timestamp sensor's original semantics.
-    if [key for key, _ in remaining(_continuous(previous))] == [
-        key for key, _ in remaining(_continuous(data))
-    ] and _summary_direction(previous) == _summary_direction(data):
-        return None
+    def covering(
+        snapshot: FraBetriebsrichtungData, at: datetime
+    ) -> ForecastSlot | None:
+        return next(
+            (
+                slot
+                for slot in snapshot.forecast_slots
+                if (bounds := slot.bounds()) and bounds[0] <= at < bounds[1]
+            ),
+            None,
+        )
 
-    for old, new in zip_longest(remaining(previous), remaining(data)):
-        if old and new and old[0] == new[0]:
+    old, new = list(remaining(previous)), list(remaining(data))
+    for a, b in zip_longest(old, new):
+        if a == b:
             continue
-        # A gap can open or close in the middle of otherwise identical slots.
-        if old and new and old[1].direction != new[1].direction:
-            if old[0][1] <= new[0][0]:
-                new = None
-            elif new[0][1] <= old[0][0]:
-                old = None
-        before = old[1].direction if old else None
-        after = new[1].direction if new else None
-        if not old:
-            kind = "added"
-        elif not new:
-            kind = "removed"
-        elif before != after:
-            kind = "direction"
+        # A phase extension can hide a direction change at its former end.
+        # Inspect the raw slots at the first differing instant, not by index.
+        if a and b and a[0] == b[0] and a[2] == b[2]:
+            at = min(a[1], b[1])
         else:
+            at = min(phase[0] for phase in (a, b) if phase)
+        left, right = covering(previous, at), covering(data, at)
+        if (
+            a
+            and b
+            and a[2] == b[2]
+            and (not left or not right or [r[2] for r in old] == [r[2] for r in new])
+        ):
             kind = "timing"
+            left, right = covering(previous, a[0]), covering(data, b[0])
+        elif not left:
+            kind = "added"
+        elif not right:
+            kind = "removed"
+        else:
+            kind = "direction"
+
+        # Include a change to the running noise phase even when no further
+        # noise start remains for the timestamp sensor.
+        def active_noise_end(snapshot):
+            for slot in snapshot.phases:
+                bounds = slot.bounds()
+                if (
+                    bounds
+                    and bounds[0] <= instant < bounds[1]
+                    and slot_matches_direction(slot, noise)
+                ):
+                    return bounds[1]
+            return None
+
         return {
             "change_type": kind,
-            "first_changed_slot": (new or old)[1].as_dict(),
-            "previous_direction": before,
-            "new_direction": after,
-            "affects_next_noise": old_noise != new_noise,
+            "first_changed_slot": (right or left).as_dict(),
+            "previous_direction": left.direction if left else None,
+            "new_direction": right.direction if right else None,
+            "affects_next_noise": old_noise != new_noise
+            or active_noise_end(previous) != active_noise_end(data),
             **shift,
         }
 
@@ -193,7 +201,6 @@ class FraEvents:
             payload["shift_minutes"] = round((new - old).total_seconds() / 60)
         self._fire(EVENT_NOISE_RESCHEDULED if new else EVENT_NOISE_CANCELLED, payload)
         self._announced = new
-        self._warned = {item for item in self._warned if item[0] != old}
 
     def update(
         self,

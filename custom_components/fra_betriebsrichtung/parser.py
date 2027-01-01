@@ -362,11 +362,11 @@ def _parse_current_since_start(value: str | None) -> tuple[str | None, int | Non
     now = datetime.now(AIRPORT_TZ)
     try:
         parsed = datetime(now.year, month, day, hour, minute, tzinfo=AIRPORT_TZ)
+        if parsed > now + timedelta(days=1):
+            parsed = parsed.replace(year=parsed.year - 1)
     except ValueError:
+        # A yearless leap day may be invalid in the inferred year.
         return None, None
-
-    if parsed > now + timedelta(days=1):
-        parsed = parsed.replace(year=parsed.year - 1)
     duration = max(
         0, round((now.astimezone(UTC) - parsed.astimezone(UTC)).total_seconds() / 60)
     )

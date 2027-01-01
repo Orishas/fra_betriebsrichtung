@@ -21,7 +21,7 @@ jobs:
       - run: python -m scripts.validate_docs
       - run: coverage run --source=custom_components/fra_betriebsrichtung -m pytest tests
       - run: coverage run --append --source=custom_components/fra_betriebsrichtung -m pytest core_tests
-      - run: coverage report -m
+      - run: coverage report -m --fail-under=90
   card:
     runs-on: ubuntu-latest
     steps:

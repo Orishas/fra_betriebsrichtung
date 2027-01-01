@@ -1,6 +1,6 @@
 # Upgrading and validating FRA Betriebsrichtung
 
-## Upgrade from v0.7.4
+## Upgrade from v0.7.4 or v1.0.0
 
 1. Back up the Home Assistant configuration and local storage. Record the current
    entity IDs, direction option, warning window and any custom card settings.
@@ -39,7 +39,7 @@ ruff check
 python -m scripts.validate_docs
 coverage run --source=custom_components/fra_betriebsrichtung -m pytest tests
 coverage run --append --source=custom_components/fra_betriebsrichtung -m pytest core_tests
-coverage report -m
+coverage report -m --fail-under=90
 node scripts/build_card.mjs --check
 node --test tests/card.test.mjs
 node tests/browser.mjs
@@ -49,7 +49,7 @@ The browser suite requires Playwright, Chromium and axe-core. Rebuild edited
 frontend modules with `node scripts/build_card.mjs`. Run
 `python -m scripts.check_sources` separately to test the public pages.
 
-## Field validation before stable release
+## Ongoing field validation
 
 The four-week simulation exercises the old history format, options, intermittent
 data, a 50-hour gap, weekly store reloads and the autumn clock change.
@@ -65,4 +65,4 @@ It cannot establish live forecast accuracy or prove delivery of automations.
   Report sample size and missing coverage alongside any percentage. The rolling
   store cannot reconstruct older weeks.
 - Check mobile and desktop layouts in a real dashboard, including keyboard
-  navigation and the editor. Record failures and retest fixes before tagging.
+  navigation and the editor. Record failures and retest each fix.

@@ -1,4 +1,18 @@
 class FraViews extends FraTimeline {
+  _forecastLabel(entities) {
+    const hass = this._hass;
+    const source = hass.states[entities.forecast]?.attributes.source;
+    const model = String(source).includes("betriebsrichtungsprognose.de");
+    const validCurrent = ["BR 07", "BR 25"].includes(
+      hass.states[entities.current]?.state,
+    );
+    if (!model && validCurrent) return "";
+    const label = model
+      ? localeText(hass, "Prognose aus dem Windmodell", "Wind model forecast")
+      : localeText(hass, "Nur Prognose", "Forecast only");
+    return `<div class="quality"><strong>${label}</strong></div>`;
+  }
+
   _heroHtml(entities, timeline, noiseDirection, now) {
     const hass = this._hass;
     const current = hass.states[entities.current];
@@ -73,10 +87,12 @@ class FraViews extends FraTimeline {
         ? `<div><span>${label}</span><b>${phaseText(hass, phase, now)} · ${phase.open ? "≥ " : ""}${formatDuration((phase.end - phase.start) / MINUTE_MS)}</b></div>`
         : "";
     return `<button type="button" class="hero" title="${escapeHtml(current.attributes.label || direction)}">
+      ${valid ? "" : `<span class="mode">${localeText(hass, "Aktuelle Betriebsrichtung", "Current operation")}</span>`}
       <span class="state">${direction}</span>
       ${valid ? `<span class="mode">${mode}</span>${status ? `<span class="sub">${status}${duration}</span>` : ""}` : ""}
       ${valid && this._config.show_runway ? airfield(west, changed) : ""}
       </button>
+      ${hasForecast ? this._forecastLabel(entities) : ""}
       ${
         valid && noiseDirection
           ? `<div class="outlook">
@@ -157,6 +173,9 @@ class FraViews extends FraTimeline {
       return "";
     const hass = this._hass;
     const today = startOfDay(new Date(now));
+    if (!this._observations.some(({ right }) => right > midnight(today, -6))) {
+      return `<div class="quality">${localeText(hass, "Keine bestätigten Daten für die letzten 7 Tage", "No confirmed data for the last 7 days")}</div>`;
+    }
     const rows = [];
     for (let i = -6; i <= 0; i++) {
       const start = midnight(today, i),
@@ -204,11 +223,9 @@ class FraViews extends FraTimeline {
         ? localeText(hass, "Keine Zeitprognose", "No timed forecast")
         : !active || active.kind === "gap"
           ? localeText(hass, "Prognoselücke", "Forecast gap")
-          : String(attr.source).includes("betriebsrichtungsprognose.de")
-            ? localeText(hass, "Windmodell", "Wind model")
-            : timeline.some((t) => t.kind === "gap" && t.end > now)
-              ? localeText(hass, "Prognose mit Lücken", "Gaps in forecast")
-              : localeText(hass, "Prognose verfügbar", "Forecast available");
+          : timeline.some((t) => t.kind === "gap" && t.end > now)
+            ? localeText(hass, "Prognose mit Lücken", "Gaps in forecast")
+            : localeText(hass, "Prognose verfügbar", "Forecast available");
     const result =
       count > 0 &&
       Number.isInteger(count) &&
@@ -217,7 +234,9 @@ class FraViews extends FraTimeline {
       matches <= count
         ? `<span>${localeText(hass, "Treffer in 7 Tagen", "7-day matches")} · ${matches}/${count} (${Math.round((matches * 100) / count)}%)</span>`
         : "";
-    const marker = this._observations.length
+    const marker = this._observations.some(
+      ({ right }) => right > startOfDay(new Date(now)),
+    )
       ? localeText(
           hass,
           " · Unterstrichen = bestätigt",
@@ -240,13 +259,13 @@ class FraViews extends FraTimeline {
     const parts = [];
     if (["unavailable", "unknown"].includes(forecast.state)) return "";
     if (String(source).includes("betriebsrichtungsprognose.de"))
-      parts.push(
-        localeText(hass, "Ersatzquelle · Windmodell", "Fallback · wind model"),
-      );
+      parts.push(localeText(hass, "Ersatzquelle", "Fallback"));
     if (updated)
       parts.push(
-        localeText(hass, "HA-Stand vor ", "HA state age ") +
-          formatDuration((Date.now() - updated) / MINUTE_MS),
+        Date.now() - updated < MINUTE_MS
+          ? localeText(hass, "Gerade aktualisiert", "Just updated")
+          : localeText(hass, "HA-Stand vor ", "HA state age ") +
+              formatDuration((Date.now() - updated) / MINUTE_MS),
       );
     if (source) {
       parts.push(`${localize(hass, "source")}: ${source}`);

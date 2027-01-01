@@ -1,10 +1,21 @@
 # Changes since v0.7.4
 
-## 1.0.0 candidate
+## 1.0.1
+
+- Send each noise warning once per start and threshold, including after a
+  schedule moves away and back. Keep the revision events.
+- Use continuous phases for upcoming noise and quiet periods. Preserve source
+  intervals in forecast events and report the first meaningful change.
+- Retain the weekly chart on fallback, identify wind predictions and hide
+  current conditions in forecast-only mode.
+- Ignore invalid yearless leap-day timestamps without losing the source.
+- Add regression tests and require at least 90% Python line coverage in CI.
+
+## 1.0.0
 
 Preserve existing entity identifiers, direction history and warning settings.
 Expose the last poll result and verification counts in diagnostics.
-See [upgrade and validation](docs/Development.md) before deployment.
+See [upgrade and ongoing field validation](docs/Development.md).
 
 ### 0.9.0 milestone
 

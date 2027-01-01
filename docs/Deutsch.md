@@ -93,7 +93,12 @@ erhalten. Beim Entfernen der Integration wird ihr eigener Verlauf gelöscht.
 Das Attribut `observed_periods` enthält Beginn, Ende und Richtung. Es steht
 am Richtungssensor oder bei fehlenden Ist-Daten am Prognosesensor.
 Frühere Wechsel lassen sich ohne Beobachtungen nicht rekonstruieren.
-Mit `include_current: false` siehst du ausschließlich die Prognose.
+Mit `include_current: false` zeigt die Zeitachse ausschließlich die Prognose.
+Die Karte blendet dann auch den aktuellen Betrieb, das Statussymbol und den
+Wochenverlauf aus. Bei fehlender Ist-Meldung kann die Karte die eingestellte
+Lärmrichtung aus dem Attribut `noise_direction` des Prognosesensors übernehmen.
+Damit bleibt der Wochenverlauf im Ersatzbetrieb verfügbar. Das Windmodell
+kann die aktuelle Betriebsrichtung nicht bestätigen.
 
 Bei einem laufenden Übergang, einer Lücke oder widersprüchlichen Daten
 zeigt die Karte die Unsicherheit an. Einen Countdown gibt es nur bei
@@ -158,7 +163,10 @@ und Prognoselücken bleiben relevant. `change_type` unterscheidet Ergänzung
 (`direction`) und Textprognose (`summary`). `first_changed_slot` enthält das
 erste betroffene Zeitfenster, bei Textprognosen `null`. `previous_direction`
 und `new_direction` zeigen die Richtungen. `affects_next_noise` gibt an, ob
-sich der nächste passende Fluglärmabschnitt geändert hat.
+sich die nächste Lärmphase oder das Ende der laufenden Lärmphase geändert hat.
+Direkt aufeinanderfolgende Zeitfenster derselben Richtung bilden für Warnungen
+und den nächsten Lärmbeginn eine Phase. Lücken trennen Phasen. Der Prognosesensor
+behält die ursprünglichen Zeitfenster bei.
 
 **Beispiel mit BR 07 und 60 Minuten Vorwarnzeit**
 
@@ -173,8 +181,10 @@ Eine bereits laufende Vorwarnung wird nicht nachgeholt. Derselbe Startzeitpunkt
 wird je Vorwarnzeit einmal gemeldet. Du kannst zusätzlich zur Hauptwarnzeit
 weitere Zeiten für Fluglärm wählen, etwa 120 und 15 Minuten. Der Binärsensor
 und die Ruhevorwarnung nutzen die Hauptwarnzeit. Werden mehrere Schwellen
-gleichzeitig erreicht, gilt die kürzeste fällige Zeit (`warning_minutes`). Eine verschobene
-Startzeit kann eine neue Warnung auslösen.
+gleichzeitig erreicht, gilt die kürzeste fällige Zeit (`warning_minutes`). Ein neuer
+Beginn kann eine weitere Warnung auslösen. Verschiebt sich ein angekündigter
+Start von 14 auf 15 Uhr und wieder zurück, erhältst du zwei Verschiebungsmeldungen.
+Die bereits versandte Warnung für 14 Uhr wird bei derselben Schwelle nicht wiederholt.
 
 Liefert die Ersatzquelle vorübergehend nur eine Prognose, bleibt die letzte
 bestätigte Richtung intern gespeichert. Bei der Rückkehr vergleicht die

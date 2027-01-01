@@ -124,11 +124,13 @@ class FraBetriebsrichtungCardEditor extends HTMLElement {
             show_history: "Wochenverlauf",
             show_quality: "Prognosequalität",
             show_footer: "Datenquelle",
-            include_current: "Aktuelle Phase einbeziehen",
+            include_current: "Aktuellen Betrieb und Verlauf anzeigen",
           }[schema.name] || "",
-          schema.name
-            .replace(/_/g, " ")
-            .replace(/^./, (char) => char.toUpperCase()),
+          schema.name === "include_current"
+            ? "Show current operation and history"
+            : schema.name
+                .replace(/_/g, " ")
+                .replace(/^./, (char) => char.toUpperCase()),
         );
       this._form.addEventListener("value-changed", (event) => {
         event.stopPropagation();

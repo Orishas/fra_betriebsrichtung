@@ -282,6 +282,38 @@ try {
         .locator("ha-card")
         .evaluate((el) => el.clientWidth === el.scrollWidth),
     );
+    await card.evaluate((c) => {
+      c.style.width = "";
+      const states = c._hass.states;
+      const forecast = states["sensor.fra_betriebsrichtung_forecast"];
+      const cur = states["sensor.fra_betriebsrichtung_current_direction"];
+      forecast.attributes.noise_direction = "BR 07";
+      forecast.attributes.observed_periods = [
+        {
+          start: new Date(2026, 6, 8, 2).toISOString(),
+          end: new Date(2026, 6, 8, 9).toISOString(),
+          direction: "BR 07",
+        },
+      ];
+      forecast.attributes.source = "betriebsrichtungsprognose.de";
+      cur.state = "unavailable";
+      cur.attributes = {};
+      c.setConfig({ show_history: true });
+    });
+    assert.equal(await card.locator(".week-row").count(), 7);
+    assert.equal(await card.locator(".prediction, .badge").count(), 0);
+    await card.locator(".week summary").click();
+    await audit();
+    assert.match(await card.locator("ha-card").innerText(), /Windmodell/);
+    assert.match(await card.locator("ha-card").innerText(), /7 h · 29%/);
+    await snap("fallback");
+    await card.evaluate((c) =>
+      c.setConfig({ include_current: false, show_history: true }),
+    );
+    assert.equal(await card.locator(".hero, .badge, .week").count(), 0);
+    assert.ok(await card.locator(".row").count());
+    await audit();
+    await snap("forecast");
     assert.deepEqual(errors, []);
     console.log(width, "ok");
     await page.close();

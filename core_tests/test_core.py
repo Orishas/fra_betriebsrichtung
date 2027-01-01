@@ -141,6 +141,7 @@ async def _exercise_core(config_dir):
             s.as_dict() for s in coordinator.data.forecast_slots
         ]
         assert coordinator.data.current_direction is None
+        assert entities[1].extra_state_attributes["noise_direction"] == "BR 07"
         assert not warning.available
         tick(clock.return_value)
         await expect()

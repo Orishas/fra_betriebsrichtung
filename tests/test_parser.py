@@ -387,3 +387,10 @@ def test_regular_winter_boundaries_keep_repeated_hour():
     a, b = parser._ordered_slots(points, 8)
     assert a.end_iso == b.start_iso
     assert (a.bounds()[1] - a.bounds()[0]).total_seconds() == 9 * 3600
+
+
+def test_leap_day_cannot_be_shifted_to_an_invalid_year(monkeypatch):
+    _patch_now(monkeypatch, datetime(2028, 1, 1, 12, tzinfo=BERLIN))
+    assert parser._parse_current_since_start("29. Februar, 06:00") == (None, None)
+    _patch_now(monkeypatch, datetime(2028, 2, 29, 12, tzinfo=BERLIN))
+    assert parser._parse_current_since_start("29. Februar, 06:00")[1] == 360

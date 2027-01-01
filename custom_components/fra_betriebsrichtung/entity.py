@@ -94,11 +94,11 @@ def next_noise_slot(
     noise_direction: str,
     now: datetime | None = None,
 ) -> ForecastSlot | None:
-    """Return the next forecast slot matching the local noise direction."""
+    """Return the next forecast phase matching the local noise direction."""
     if data is None:
         return None
     return _first_matching_slot(
-        data.forecast_slots,
+        data.phases,
         now or dt_util.now(),
         lambda slot: slot_matches_direction(slot, noise_direction),
     )

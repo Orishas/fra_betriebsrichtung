@@ -558,3 +558,65 @@ test("today's history remains accessible without future slots", () => {
   assert.match(html, /Keine Prognose/);
   assert.doesNotMatch(html, /class="progress"/);
 });
+
+test("forecast-only mode excludes current readings including the compact badge", () => {
+  for (const show_hero of [true, false]) {
+    const html = render(
+      forecastStates([
+        { direction: "BR 07", start: hoursFromNow(-1), end: hoursFromNow(3) },
+      ]),
+      { include_current: false, show_hero, show_history: true },
+    );
+    assert.doesNotMatch(
+      html,
+      /class="hero|class="badge|Westbetrieb|class="week"|weicht von der Prognose/,
+    );
+    assert.match(html, /Nur Prognose/);
+    assert.ok(kinds(html).includes("quiet"));
+  }
+});
+
+test("fallback preserves automatic weekly history without confirming a current direction", () => {
+  const states = forecastStates([
+    { direction: "BR 07", start: hoursFromNow(-1), end: hoursFromNow(3) },
+  ]);
+  for (const id of [
+    "sensor.fra_betriebsrichtung_current_direction",
+    "binary_sensor.fra_betriebsrichtung_aircraft_noise",
+  ]) {
+    states[id] = { state: "unavailable", attributes: {} };
+  }
+  const attr = states["sensor.fra_betriebsrichtung_forecast"].attributes;
+  attr.noise_direction = "BR 25";
+  attr.observed_periods = [
+    { start: atDay(-1, 4), end: atDay(-1, 11), direction: "BR 25" },
+  ];
+  const html = render(states, { show_history: true });
+  assert.match(html, /class="week"/);
+  const hours = (Date.parse(atDay(0, 0)) - Date.parse(atDay(-1, 0))) / 3600000;
+  const total = new RegExp(`7 h · ${Math.round(700 / hours)}%`);
+  assert.match(html, total);
+  assert.match(html, /Unbekannt/);
+  assert.doesNotMatch(html, /Westbetrieb|Lärmrichtung unbekannt/);
+  assert.doesNotMatch(
+    render(states, { show_history: true, noise_direction: "BR 07" }),
+    total,
+  );
+});
+
+test("the model label survives hidden metadata and empty weeks have one hint", () => {
+  const states = forecastStates([
+    { start: hoursFromNow(-1), end: hoursFromNow(4), direction: "BR 07" },
+  ]);
+  states["sensor.fra_betriebsrichtung_current_direction"].state = "unavailable";
+  states["sensor.fra_betriebsrichtung_forecast"].attributes.source =
+    "betriebsrichtungsprognose.de";
+  const html = render(states, {
+    show_quality: false,
+    show_footer: false,
+    show_history: true,
+  });
+  assert.match(html, /Prognose aus dem Windmodell/);
+  assert.match(html, /Keine bestätigten Daten für die letzten 7 Tage/);
+  assert.doesNotMatch(html, /class="week-row"/);
+});
