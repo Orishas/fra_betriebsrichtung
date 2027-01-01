@@ -620,3 +620,30 @@ test("the model label survives hidden metadata and empty weeks have one hint", (
   assert.match(html, /Keine bestätigten Daten für die letzten 7 Tage/);
   assert.doesNotMatch(html, /class="week-row"/);
 });
+
+test("mixed phases distinguish a possible start from a single direction", () => {
+  const states = forecastStates([
+    {
+      direction: "BR 07 / BR 25",
+      start: hoursFromNow(1),
+      end: hoursFromNow(3),
+    },
+    { direction: "BR 25", start: hoursFromNow(3), end: hoursFromNow(6) },
+  ]);
+  assert.match(
+    render(states),
+    /Fluglärm möglich ab[\s\S]*Fluglärm prognostiziert ab/,
+  );
+  const forecast = states["sensor.fra_betriebsrichtung_forecast"];
+  forecast.attributes.slots.pop();
+  assert.match(render(states), /Fluglärm möglich ab/);
+  assert.doesNotMatch(render(states), /Fluglärm prognostiziert ab/);
+  forecast.attributes.last_success = hoursFromNow(-7);
+  assert.match(
+    render(states),
+    /footer stale[\s\S]*Quellenstand[\s\S]*Letzter erfolgreicher Abruf vor 7 h/,
+  );
+  forecast.last_updated = hoursFromNow(-7);
+  forecast.attributes.last_success = hoursFromNow(-1);
+  assert.doesNotMatch(render(states), /footer stale/);
+});

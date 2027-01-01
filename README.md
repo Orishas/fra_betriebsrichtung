@@ -127,8 +127,11 @@ Times follow the browser calendar, including daylight saving changes.
 The aircraft diagram is schematic. The progress bar shows elapsed time from
 the reported start to the next expected change when coverage is continuous.
 Phase durations are lower bounds if the forecast ends mid-phase. The footer
-distinguishes the age of the HA state from the source timestamp and marks
-wind-model fallback data.
+separates the provider timestamp from the last successful fetch and marks
+wind-model fallback data. If the fetch time is missing, the footer labels
+the HA state age instead. A mixed phase at 11:00 followed by your noise
+direction alone at 14:00 means noise is possible from 11:00 and forecast
+for that single direction from 14:00. Warnings use the earlier start.
 
 | Day details | Compact timeline |
 | --- | --- |
@@ -239,11 +242,21 @@ entities:
 | `sensor.fra_betriebsrichtung_next_aircraft_noise` | Next aircraft noise | timestamp | Start of the next forecast phase matching your noise direction |
 | `binary_sensor.fra_betriebsrichtung_aircraft_noise` | Aircraft noise | `on` / `off` | Current direction matches your configured noise direction |
 | `binary_sensor.fra_betriebsrichtung_aircraft_noise_warning` | Aircraft noise warning | `on` / `off` | Aircraft noise is forecast within your warning window |
+| `sensor.fra_betriebsrichtung_next_change` | Next direction change | timestamp | Next change with continuous coverage |
+| `sensor.fra_betriebsrichtung_next_quiet` | Next quiet period | timestamp | Next distinct quiet phase |
+| `sensor.fra_betriebsrichtung_noise_today` | Confirmed noise today | h | Observed since Frankfurt midnight |
+| `sensor.fra_betriebsrichtung_noise_forecast_today` | Remaining noise forecast today | h | Forecast until Frankfurt midnight |
+| `sensor.fra_betriebsrichtung_noise_yesterday` | Noise yesterday | h | Previous Frankfurt day |
+| `sensor.fra_betriebsrichtung_noise_last_7_days` | Noise in the last 7 days | h | Rolling 168 hours |
+| `sensor.fra_betriebsrichtung_current_duration` | Current direction duration | min | Duration since reported or safely recovered start |
+| `sensor.fra_betriebsrichtung_data_source` | Data source | text | Contributing sources, disabled by default |
+| `sensor.fra_betriebsrichtung_last_success` | Last successful update | timestamp | Last usable poll, disabled by default |
+| `binary_sensor.fra_betriebsrichtung_fallback` | Fallback active | on / off | Fallback contributed, disabled by default |
 
 Check your actual IDs under **Developer tools > States** before copying
 examples. A transition such as `BR 07 / BR 25` matches both noise directions
 for warnings. When no matching start is available the next-noise timestamp
-is unavailable. A missing current reading makes both binary sensors unavailable.
+is unavailable. A missing current reading makes the noise and warning binary sensors unavailable.
 
 Existing installations that already registered `fra_fra_betriebsrichtung_*`
 entity IDs keep those registry IDs until they are manually renamed in Home
@@ -254,8 +267,8 @@ Assistant or the integration is removed and added again.
 | Entity | Attributes |
 | --- | --- |
 | `sensor.fra_betriebsrichtung_current_direction` | `label`, `current_since_start`, `current_duration_minutes`, `observed_periods`, `source`, `last_update` |
-| `sensor.fra_betriebsrichtung_forecast` | `next_slot`, `slots`, `noise_direction`, `matching_samples`, `verified_samples`, `observed_periods` (when current data is missing), `source`, `last_update` |
-| `sensor.fra_betriebsrichtung_next_aircraft_noise` | `noise_direction`, `direction`, `from`, `to`, `date`, `end`, `source`, `last_update` |
+| `sensor.fra_betriebsrichtung_forecast` | `next_slot`, `slots`, `noise_direction`, `last_success`, `matching_samples`, `verified_samples`, `observed_periods` (when current data is missing), `source`, `last_update` |
+| `sensor.fra_betriebsrichtung_next_aircraft_noise` | `noise_direction`, `direction`, `transition`, `possible_start`, `single_direction_start`, `from`, `to`, `date`, `end`, `source`, `last_update` |
 | `binary_sensor.fra_betriebsrichtung_aircraft_noise` | `noise_direction`, `current_direction`, `source`, `last_update` |
 | `binary_sensor.fra_betriebsrichtung_aircraft_noise_warning` | `warning_minutes`, `starts_in_minutes`, `noise_direction`, `next_slot`, `source`, `last_update` |
 
@@ -278,6 +291,16 @@ Here is one example of a `slots` value.
 ```
 
 ## Events
+
+The [complete event reference](docs/Events.md) lists all 15 triggers, payloads
+and an example automation for updating one notification in place.
+Warning events carry a stable `warning_id` and an increasing `revision` within
+a loaded entry. A gap does not cancel a warning.
+
+- `fra_betriebsrichtung_noise_warning_restored` reactivates a cancelled noise start.
+- `fra_betriebsrichtung_quiet_warning_cancelled` withdraws a quiet start on explicit contrary evidence.
+- `fra_betriebsrichtung_quiet_rescheduled` reports a revised quiet start and signed shift.
+- `fra_betriebsrichtung_quiet_warning_restored` reactivates a cancelled quiet start.
 
 The integration fires `fra_betriebsrichtung_direction_changed` when the
 current operating direction changes. For example, if you selected `BR 07` as your
@@ -396,7 +419,9 @@ and `last_success` and binary sensor `fallback` start disabled.
 
 When coverage is missing at the announced time no cancellation is inferred.
 An active observation remains visible without a forecast. A backdated report
-that would erase a newer opposing observation is quarantined. Review
+that overlaps an opposing observation is quarantined. If a repeat reading
+corroborates a change dated inside the last period, observations resume at
+the first conflicting poll. Confirmed history is retained. Review
 `data.errors` before using a conflicting report.
 
 ## Automation examples
@@ -537,7 +562,7 @@ See the [upgrade and field test guide](docs/Development.md) and
 `node scripts/build_card.mjs` to update the bundled resource.
 
 Use Python 3.14 and Node.js 24 as in the [test workflow](.github/workflows/tests.yml).
-Install Home Assistant Core, beautifulsoup4, pytest, Ruff and coverage in a virtual environment. CI requires at least 90% Python line coverage.
+Install Home Assistant Core, beautifulsoup4, pytest, Ruff and coverage in a virtual environment. CI requires at least 95% Python line coverage.
 The preview uses simulated entities and does not connect to your HA instance.
 
 ```bash

@@ -81,6 +81,9 @@ class FraViews extends FraTimeline {
       ? formatDuration((change.start - now) / MINUTE_MS)
       : "";
     const nextNoise = phaseAfter(timeline, "noise", now);
+    const mixed = noiseDirection && phaseAfter(timeline, "mixed", now);
+    const possible =
+      mixed && (!nextNoise || mixed.start < nextNoise.start) ? mixed : null;
     const nextQuiet = phaseAfter(timeline, "quiet", now);
     const phaseLine = (phase, label) =>
       phase
@@ -104,18 +107,26 @@ class FraViews extends FraTimeline {
           : ""
       }
       ${
-        this._config.show_phases && (nextNoise || nextQuiet)
+        this._config.show_phases && (possible || nextNoise || nextQuiet)
           ? `<div class="phases">
-      ${[nextNoise, nextQuiet]
+      ${[possible, nextNoise, nextQuiet]
         .filter(Boolean)
         .sort((a, b) => a.start - b.start)
         .map((phase) =>
-          phaseLine(
-            phase,
-            phase.kind === "noise"
-              ? localeText(hass, "Nächster Fluglärm", "Next noise period")
-              : localeText(hass, "Nächste Ruhephase", "Next quiet period"),
-          ),
+          phase.kind === "mixed"
+            ? `<div><span>${localeText(hass, "Fluglärm möglich ab", "Noise possible from")}</span><b>${phaseText(hass, phase, now)}</b></div>`
+            : phaseLine(
+                phase,
+                phase.kind === "noise"
+                  ? possible
+                    ? localeText(
+                        hass,
+                        "Fluglärm prognostiziert ab",
+                        "Noise forecast from",
+                      )
+                    : localeText(hass, "Nächster Fluglärm", "Next noise period")
+                  : localeText(hass, "Nächste Ruhephase", "Next quiet period"),
+              ),
         )
         .join("")}</div>`
           : ""
@@ -254,30 +265,44 @@ class FraViews extends FraTimeline {
     }
     const source = forecast.attributes.source;
     const lastUpdate = forecast.attributes.last_update;
-    const updated = parseDate(forecast.last_updated);
+    const success = parseDate(forecast.attributes.last_success);
+    const updated = success ?? parseDate(forecast.last_updated);
     const stale = updated && Date.now() - updated.getTime() > 6 * 3600000;
     const parts = [];
     if (["unavailable", "unknown"].includes(forecast.state)) return "";
     if (String(source).includes("betriebsrichtungsprognose.de"))
       parts.push(localeText(hass, "Ersatzquelle", "Fallback"));
-    if (updated)
-      parts.push(
-        Date.now() - updated < MINUTE_MS
-          ? localeText(hass, "Gerade aktualisiert", "Just updated")
-          : localeText(hass, "HA-Stand vor ", "HA state age ") +
-              formatDuration((Date.now() - updated) / MINUTE_MS),
-      );
-    if (source) {
-      parts.push(`${localize(hass, "source")}: ${source}`);
-    }
+    if (source) parts.push(String(source));
     if (lastUpdate) {
-      parts.push(String(lastUpdate).replace(/ (\d\d:\d\d)$/, "\u00a0$1"));
+      parts.push(
+        localeText(hass, "Quellenstand ", "Published ") +
+          String(lastUpdate).replace(/ (\d\d:\d\d)$/, "\u00a0$1"),
+      );
+    }
+    if (updated) {
+      const age = (Date.now() - updated) / MINUTE_MS;
+      const label = success
+        ? localeText(
+            hass,
+            "Letzter erfolgreicher Abruf",
+            "Last successful fetch",
+          )
+        : localeText(hass, "HA-Stand", "HA state");
+      parts.push(
+        label +
+          " " +
+          (age < 1
+            ? localeText(hass, "gerade eben", "just now")
+            : localeText(hass, "vor ", "") +
+              formatDuration(age) +
+              localeText(hass, "", " ago")),
+      );
     }
     if (!parts.length) {
       return "";
     }
     return `<div class="footer${stale ? " stale" : ""}">${
       stale ? `${localize(hass, "stale")} · ` : ""
-    }${parts.map(escapeHtml).join(" · ")}</div>`;
+    }${parts.map((part) => `<span>${escapeHtml(part)}</span>`).join("")}</div>`;
   }
 }

@@ -1,0 +1,119 @@
+# FRA event reference
+
+Listen under **Developer tools → Events**. Each row gives the complete Home
+Assistant event name. Use `trigger.event.data` in an automation. Times in
+`start`, `old_start` and `new_start` use ISO 8601 with an offset. Compare
+instants, since the offset may change at daylight saving boundaries.
+`last_update` is the provider's display text and can be null.
+
+## Observations and availability
+
+| Event | When to use it | Payload |
+| --- | --- | --- |
+| `fra_betriebsrichtung_direction_changed` | A new observation differs from the last confirmed direction. | Direction fields below |
+| `fra_betriebsrichtung_noise_started` | The observed direction now matches the integration's noise setting. | Direction fields, `noise_active` true |
+| `fra_betriebsrichtung_noise_ended` | The observed direction no longer matches. | Direction fields, `noise_active` false |
+| `fra_betriebsrichtung_source_changed` | A different source or combination now supplies usable data. | `old_source`, `new_source`, `fallback_used`, `last_update` |
+| `fra_betriebsrichtung_data_unavailable` | First complete failure after a usable poll. | Empty object |
+| `fra_betriebsrichtung_data_restored` | First usable poll after a complete outage. A forecast alone is sufficient. | `source` |
+
+Direction fields are `old_direction`, `new_direction`, `noise_direction`,
+`noise_active`, `source`, `last_update` and `next_slot` (possibly null).
+A switch emits both a direction event and one noise event. Choose one trigger
+to avoid duplicate messages. A missing observation cannot prove a switch.
+
+## Forecast changes
+
+`fra_betriebsrichtung_forecast_changed` reports a change in remaining coverage
+or direction. The payload includes:
+
+- `old_slots`, `new_slots` with the original [slot format](../README.md#entity-attributes),
+  `old_summary_direction`, `new_summary_direction`, `source`, `last_update`.
+- `change_type` is `added`, `removed`, `timing`, `direction` or `summary`.
+  `first_changed_slot` is null for summary changes. `previous_direction` and
+  `new_direction` may be null for missing coverage.
+- `affects_next_noise` indicates a change to the upcoming noise phase or
+  the end of the current noise phase. For timed comparisons with both starts
+  available, `old_start`, `new_start` and signed `shift_minutes` are included.
+
+Expiry alone, a new publication timestamp or splitting a continuous phase
+into equal-direction samples does not fire this event.
+
+## Warning lifecycle
+
+Every row below includes `warning_id`, `revision`, `source`, `last_update` and
+`noise_direction`. The ID identifies a notification across threshold crossings,
+rescheduling, explicit cancellation and restoration. Revision starts at 1 and
+increments per message. An ID is local to the loaded entry. A restart or reload
+establishes a new baseline without replaying warnings already inside the window.
+
+| Event | Trigger | Additional fields |
+| --- | --- | --- |
+| `fra_betriebsrichtung_noise_warning` | While quiet, a matching or mixed phase enters a configured window. | `start`, `current_direction`, `warning_minutes`, `starts_in_minutes`, `next_slot` |
+| `fra_betriebsrichtung_quiet_warning` | During noise, an unambiguous quiet phase enters the primary window. | `start`, `current_direction`, `warning_minutes`, `starts_in_minutes` |
+| `fra_betriebsrichtung_noise_rescheduled` | The announced noise start moves. | `old_start`, `new_start`, `shift_minutes` |
+| `fra_betriebsrichtung_quiet_rescheduled` | The announced quiet start moves. | `old_start`, `new_start`, `shift_minutes` |
+| `fra_betriebsrichtung_noise_warning_cancelled` | The old start is now quiet with no later matching start. | `old_start`, `new_start` null |
+| `fra_betriebsrichtung_quiet_warning_cancelled` | The old start now indicates noise with no later quiet start. | `old_start`, `new_start` null |
+| `fra_betriebsrichtung_noise_warning_restored` | The explicitly cancelled noise start returns before it is due. | `start`, `starts_in_minutes` |
+| `fra_betriebsrichtung_quiet_warning_restored` | The explicitly cancelled quiet start returns before it is due. | `start`, `starts_in_minutes` |
+
+Moving 14:00 → 14:15 → 14:00 produces two revisions. Each start and threshold
+can trigger a warning only once. A positive shift means later. A different
+start after an explicit cancellation begins a new lifecycle. A gap or a mixed
+reading at the old start cannot establish cancellation. A complete outage
+pauses local warning checks. A forecast without a confirmed direction cannot
+issue a warning. A card override has no effect on events.
+
+### Example of a restored noise warning
+
+```json
+{
+  "warning_id": "c289cdd6b53545b994b83944136e90e4",
+  "revision": 3,
+  "noise_direction": "BR 07",
+  "source": "Umwelthaus",
+  "last_update": null,
+  "start": "2026-07-09T14:00:00+02:00",
+  "starts_in_minutes": 40
+}
+```
+
+### Update a single notification
+
+This example keeps one persistent notification per warning. A revision
+replaces its text. A cancellation removes it. Restoration recreates it.
+The notification remains until dismissed or cancelled.
+
+```yaml
+alias: "FRA – Follow a noise warning"
+mode: queued
+triggers:
+  - trigger: event
+    event_type: fra_betriebsrichtung_noise_warning
+  - trigger: event
+    event_type: fra_betriebsrichtung_noise_rescheduled
+  - trigger: event
+    event_type: fra_betriebsrichtung_noise_warning_cancelled
+  - trigger: event
+    event_type: fra_betriebsrichtung_noise_warning_restored
+actions:
+  - variables:
+      notice: "fra_{{ trigger.event.data.warning_id }}"
+  - if:
+      - condition: template
+        value_template: "{{ trigger.event.event_type.endswith('_cancelled') }}"
+    then:
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: "{{ notice }}"
+    else:
+      - action: persistent_notification.create
+        data:
+          notification_id: "{{ notice }}"
+          title: "FRA"
+          message: >-
+            Possible noise from
+            {{ as_local(as_datetime(trigger.event.data.new_start | default(trigger.event.data.start))).strftime('%d.%m. %H:%M') }}
+            (revision {{ trigger.event.data.revision }}).
+```

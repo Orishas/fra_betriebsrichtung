@@ -1,6 +1,6 @@
 # Upgrading and validating FRA Betriebsrichtung
 
-## Upgrade from v0.7.4 or v1.0.0
+## Upgrade from v0.7.4, v1.0.0 or v1.0.1
 
 1. Back up the Home Assistant configuration and local storage. Record the current
    entity IDs, direction option, warning window and any custom card settings.
@@ -39,7 +39,7 @@ ruff check
 python -m scripts.validate_docs
 coverage run --source=custom_components/fra_betriebsrichtung -m pytest tests
 coverage run --append --source=custom_components/fra_betriebsrichtung -m pytest core_tests
-coverage report -m --fail-under=90
+coverage report -m --precision=2 --fail-under=95
 node scripts/build_card.mjs --check
 node --test tests/card.test.mjs
 node tests/browser.mjs

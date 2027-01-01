@@ -1,5 +1,5 @@
 // Shared defaults and translations.
-const CARD_VERSION = "1.0.1";
+const CARD_VERSION = "1.0.2";
 const MINUTE_MS = 60000;
 const DAY_MS = 86400000;
 
@@ -29,7 +29,7 @@ const TRANSLATIONS = {
     noiseActive: "Aircraft noise",
     quiet: "Quiet",
     unknown: "Unknown",
-    mixedFrom: "Change expected",
+    mixedFrom: "Possible direction change",
     since: "since",
     quietFrom: "Quiet expected",
     noiseFrom: "Aircraft noise expected",
@@ -52,7 +52,7 @@ const TRANSLATIONS = {
     noiseActive: "Fluglärm",
     quiet: "Ruhig",
     unknown: "Unbekannt",
-    mixedFrom: "Wechsel erwartet",
+    mixedFrom: "Richtungswechsel möglich",
     since: "seit",
     quietFrom: "Ruhe erwartet",
     noiseFrom: "Fluglärm erwartet",

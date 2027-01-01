@@ -50,6 +50,7 @@ class DirectionHistory:
     def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
         self.store = Store(hass, 1, f"{DOMAIN}.{entry_id}.history", atomic_writes=True)
         self.periods: list[Observation] = []
+        self._pending: tuple[str, datetime, datetime] | None = None
 
     async def async_load(self) -> None:
         """Restore validated observations without replaying events."""
@@ -76,21 +77,63 @@ class DirectionHistory:
                 self.periods.append(Observation(start, end, direction))
 
     def contradicts_history(self, data: FraBetriebsrichtungData) -> bool:
-        """Reject reports that would erase the start of a newer direction."""
+        """Reject even partial overlaps with confirmed opposing observations."""
         start = _instant(data.current_since_start)
         return bool(
             start
             and data.current_direction
             and any(
-                p.start >= start and p.direction != data.current_direction
+                p.end > start and p.direction != data.current_direction
                 for p in self.periods
             )
+        )
+
+    def clear_pending(self) -> None:
+        """Never corroborate a disputed observation across a source outage."""
+        self._pending = None
+
+    def reconcile(
+        self, data: FraBetriebsrichtungData, now: datetime
+    ) -> FraBetriebsrichtungData:
+        """Quarantine conflicts, accepting only newly observed time after corroboration."""
+        if not self.contradicts_history(data):
+            self._pending = None
+            return data
+        start = _instant(data.current_since_start)
+        direction = data.current_direction
+        assert start and direction
+        latest = self.periods[-1]
+        stamp = now.astimezone(UTC)
+        if latest.direction == direction:
+            # A previously corroborated direction can extend its safe interval.
+            safe = latest.start
+        elif (
+            self._pending
+            and self._pending[:2] == (direction, start)
+            and self._pending[2] < stamp
+            and start > latest.start
+        ):
+            safe = self._pending[2]
+        else:
+            self._pending = (direction, start, stamp)
+            return replace(
+                data,
+                current_direction=None,
+                current_label=None,
+                current_since_start=None,
+                current_duration_minutes=None,
+            )
+        self._pending = None
+        return replace(
+            data,
+            current_since_start=safe.isoformat(),
+            current_duration_minutes=max(0, int((stamp - safe).total_seconds() / 60)),
         )
 
     async def async_record(
         self, data: FraBetriebsrichtungData, now: datetime
     ) -> tuple[Observation, ...]:
-        """Newer reports supersede overlaps, leaving unobserved holes intact."""
+        """Merge compatible observations without filling unobserved gaps."""
         end = now.astimezone(UTC)
         cutoff = end - RETENTION
         start = _instant(data.current_since_start)

@@ -1,5 +1,15 @@
 # Changes since v0.7.4
 
+## 1.0.2
+
+- Preserve confirmed hours even when a backdated report overlaps only part of a period.
+- Track noise and quiet warnings by ID and revision. Restore explicitly cancelled
+  starts and deduplicate quiet alerts after rescheduling. See [events](docs/Events.md).
+- Show possible and single-direction noise starts separately. Distinguish the
+  last successful fetch from the source timestamp.
+- Skip invalid yearless dates on both sources and cache phases per snapshot.
+- Check every entity and event in the guides and require 95% Python coverage.
+
 ## 1.0.1
 
 - Send each noise warning once per start and threshold, including after a

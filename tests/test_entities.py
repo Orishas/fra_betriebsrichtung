@@ -266,6 +266,7 @@ def test_forecast_sensor_omits_pruned_attributes(monkeypatch) -> None:
     assert "next_slot_label" not in attrs
     assert attrs["next_slot"]["direction"] == DIRECTION_BR07
     assert len(attrs["slots"]) == 2
+    assert attrs["last_success"] == _data().last_success
 
 
 def test_entity_attributes_do_not_expose_health_fields(monkeypatch) -> None:
@@ -275,7 +276,6 @@ def test_entity_attributes_do_not_expose_health_fields(monkeypatch) -> None:
         "primary_ok",
         "fallback_ok",
         "fallback_used",
-        "last_success",
         "errors",
     }
     entry = _entry(_data(), DIRECTION_BR07)

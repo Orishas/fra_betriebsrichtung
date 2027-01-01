@@ -4,7 +4,7 @@
     name="viewport"
     content="width=device-width, initial-scale=1"
   />
-  <title>FRA Betriebsrichtung · Vorschau 1.0.1</title>
+  <title>FRA Betriebsrichtung · Vorschau 1.0.2</title>
   <style>
     * {
       box-sizing: border-box;
@@ -63,7 +63,7 @@
     }
   </style>
   <main>
-    <h1>Frankfurt · Vorschau 1.0.1</h1>
+    <h1>Frankfurt · Vorschau 1.0.2</h1>
     <nav>
       <select aria-label="Beispiel" id="sample">
         <option>Westbetrieb</option>
@@ -71,6 +71,7 @@
         <option>Ersatzquelle</option>
         <option>Veraltet</option>
         <option>Ausfall</option>
+        <option>Übergang</option>
       </select>
       <button id="theme">Dunkel</button><button id="layout">Kompakt</button>
     </nav>
@@ -130,6 +131,9 @@
             : [],
       );
       const stamp = at(scenario === 3 ? 1 : 10);
+      if (scenario === 5) slots.splice(0,1,
+        {start:at(0),end:at(11),direction:current},
+        {start:at(11),end:at(14),direction:"BR 07 / BR 25"});
       card.hass = {
         locale: { language: "de", time_format: "24" },
         states: {
@@ -154,6 +158,7 @@
             state: scenario === 4 ? "unavailable" : other,
             attributes: {
               slots,
+              last_success: stamp,
               source:
                 scenario === 2 ? "betriebsrichtungsprognose.de" : "Umwelthaus",
               last_update:

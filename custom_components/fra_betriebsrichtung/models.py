@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from functools import cached_property
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -73,7 +74,7 @@ class FraBetriebsrichtungData:
     observed_periods: tuple[Observation, ...] = ()
     verification: tuple[int, int] = (0, 0)
 
-    @property
+    @cached_property
     def phases(self) -> tuple[ForecastSlot, ...]:
         """Coalesce adjacent samples of one direction without bridging gaps."""
         phases: list[ForecastSlot] = []

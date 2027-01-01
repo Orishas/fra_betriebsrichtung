@@ -360,12 +360,8 @@ def _parse_current_since_start(value: str | None) -> tuple[str | None, int | Non
         return None, None
 
     now = datetime.now(AIRPORT_TZ)
-    try:
-        parsed = datetime(now.year, month, day, hour, minute, tzinfo=AIRPORT_TZ)
-        if parsed > now + timedelta(days=1):
-            parsed = parsed.replace(year=parsed.year - 1)
-    except ValueError:
-        # A yearless leap day may be invalid in the inferred year.
+    parsed = _yearless(now, month, day, hour, minute, forecast=False)
+    if parsed is None:
         return None, None
     duration = max(
         0, round((now.astimezone(UTC) - parsed.astimezone(UTC)).total_seconds() / 60)
@@ -438,16 +434,27 @@ def _datetime_from_fallback_label(label: Any) -> datetime | None:
 
     now = datetime.now(AIRPORT_TZ)
     day, month, hour, minute = (int(part) for part in match.groups())
+    return _yearless(now, month, day, hour, minute, forecast=True)
+
+
+def _yearless(
+    now: datetime, month: int, day: int, hour: int, minute: int, *, forecast: bool
+) -> datetime | None:
+    """Infer a source year before constructing a possibly invalid leap day."""
     try:
-        parsed = datetime(now.year, month, day, hour, minute, tzinfo=AIRPORT_TZ)
+        # Use a leap year to compare month/day even if this year lacks Feb 29.
+        reference = now.replace(year=2000)
+        candidate = reference.replace(
+            month=month, day=day, hour=hour, minute=minute, second=0, microsecond=0
+        )
+        year = now.year
+        if forecast and candidate < reference - timedelta(days=180):
+            year += 1
+        elif candidate > reference + timedelta(days=180 if forecast else 1):
+            year -= 1
+        return candidate.replace(year=year)
     except ValueError:
         return None
-
-    if parsed < now - timedelta(days=180):
-        return parsed.replace(year=parsed.year + 1)
-    if parsed > now + timedelta(days=180):
-        return parsed.replace(year=parsed.year - 1)
-    return parsed
 
 
 def _select_text(soup: BeautifulSoup, selector: str) -> str | None:
