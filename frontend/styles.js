@@ -202,7 +202,8 @@ const STYLES = `
   .periods li span:last-child { text-align:right; }
   .periods i { display:inline-block;width:12px;height:10px;border-radius:2px;margin-right:6px; }
   .periods strong { font-size:13px; }
-  .footer { padding-top:10px;border-top:1px solid var(--fra-track); }
+  .footer { display:flex;flex-wrap:wrap;gap:var(--fra-step,4px) 12px;overflow-wrap:anywhere;padding-top:10px;border-top:1px solid var(--fra-track); }
+  .footer span { max-width:100%; }
   .footer b { color:var(--fra-ink); }
   .sky button:focus-visible,.ticks button:focus-visible { outline-offset:-2px; }
   @container(max-width:380px) {

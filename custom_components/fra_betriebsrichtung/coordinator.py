@@ -81,19 +81,14 @@ class FraBetriebsrichtungCoordinator(DataUpdateCoordinator[FraBetriebsrichtungDa
             errors.append(f"Umwelthaus: {err}")
             _LOGGER.debug("Failed to parse primary source", exc_info=err)
 
-        if primary is not None:
+        if primary is None:
+            self.history.clear_pending()
+        else:
             errors.extend(primary.errors)
-            if self.history.contradicts_history(primary):
+            checked = self.history.reconcile(primary, dt_util.now())
+            if checked is not primary:
                 errors.append("Umwelthaus: conflicting backdated observation")
-                primary = replace(
-                    primary,
-                    current_direction=None,
-                    current_label=None,
-                    current_since_start=None,
-                    current_duration_minutes=None,
-                )
-                if not primary.has_forecast:
-                    primary = None
+                primary = checked if checked.has_any_data else None
             if primary is not None:
                 primary = primary.usable_at(dt_util.now())
         if primary is None or not (primary.has_current and primary.forecast_slots):

@@ -89,6 +89,7 @@ def _forecast_attrs(data: FraBetriebsrichtungData) -> dict[str, Any]:
     return without_none(
         {
             ATTR_NEXT_SLOT: slot.as_dict() if slot else None,
+            "last_success": data.last_success,
             "verified_samples": data.verification[1],
             "matching_samples": data.verification[0],
             ATTR_SLOTS: [slot.as_dict() for slot in data.forecast_slots],
@@ -260,9 +261,22 @@ class FraNextAircraftNoiseSensor(
         data = self.coordinator.data
         slot = next_noise_slot(data, self._noise_direction, dt_util.now())
         slot_data = slot.as_dict() if slot else {}
+        single = None
+        if slot and (possible := slot.bounds()):
+            for phase in data.phases:
+                if (
+                    phase.direction == self._noise_direction
+                    and (bounds := phase.bounds())
+                    and bounds[0] >= possible[0]
+                ):
+                    single = phase.start_iso
+                    break
         return without_none(
             {
                 ATTR_NOISE_DIRECTION: self._noise_direction,
+                "transition": slot.direction != self._noise_direction if slot else None,
+                "possible_start": slot_data.get("start"),
+                "single_direction_start": single,
                 ATTR_DIRECTION: slot_data.get("direction"),
                 ATTR_FROM: slot_data.get("from"),
                 ATTR_TO: slot_data.get("to"),

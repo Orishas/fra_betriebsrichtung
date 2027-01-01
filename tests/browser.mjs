@@ -134,6 +134,16 @@ try {
     await page.click("#layout");
     await audit();
     await snap("compact");
+    await page.selectOption("#sample", { index: 5 });
+    const phases = await card.locator(".phases").innerText();
+    assert.match(phases, /Fluglärm möglich ab\s*11:00/);
+    assert.match(phases, /Fluglärm prognostiziert ab\s*14:00/);
+    assert.match(
+      await card.locator(".footer").innerText(),
+      /Quellenstand[\s\S]*Letzter erfolgreicher Abruf/,
+    );
+    await audit();
+    await snap("transition");
     await page.selectOption("#sample", { index: 2 });
     assert.match(await card.locator(".footer").innerText(), /Ersatzquelle/);
     await page.selectOption("#sample", { index: 3 });

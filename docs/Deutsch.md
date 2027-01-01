@@ -102,7 +102,13 @@ kann die aktuelle Betriebsrichtung nicht bestätigen.
 
 Bei einem laufenden Übergang, einer Lücke oder widersprüchlichen Daten
 zeigt die Karte die Unsicherheit an. Einen Countdown gibt es nur bei
-durchgehender Prognose bis zum Wechsel.
+durchgehender Prognose bis zum Wechsel. Bei gemischter Richtung zeigt
+„Fluglärm möglich ab“ den frühesten Beginn (`possible_start`). „Fluglärm
+prognostiziert ab“ bezeichnet das nächste Zeitfenster mit ausschließlich
+deiner Lärmrichtung (`single_direction_start`), sofern vorhanden. Das Attribut
+`transition` kennzeichnet einen gemischten Beginn am Sensor für den nächsten
+Fluglärm. Der Quellenstand kommt vom Anbieter. Die Fußzeile zeigt separat
+den letzten erfolgreichen Abruf (`last_success`) der Integration.
 
 So erhältst du eine kompakte Karte für drei Tage ohne großen Statusbereich.
 
@@ -134,6 +140,16 @@ Bei älteren Installationen können sie mit `fra_fra_betriebsrichtung_` beginnen
 | `sensor.fra_betriebsrichtung_next_aircraft_noise` | Beginn des nächsten passenden Zeitfensters, sofern bekannt |
 | `binary_sensor.fra_betriebsrichtung_aircraft_noise` | Die aktuelle Betriebsrichtung entspricht deiner Lärmrichtung |
 | `binary_sensor.fra_betriebsrichtung_aircraft_noise_warning` | Bei aktuell ruhiger Richtung liegt der nächste passende Beginn innerhalb der Vorwarnzeit |
+| `sensor.fra_betriebsrichtung_next_change` | Nächster Wechsel bei durchgehender Prognose |
+| `sensor.fra_betriebsrichtung_next_quiet` | Beginn der nächsten Ruhephase |
+| `sensor.fra_betriebsrichtung_noise_today` | Bestätigte Stunden seit Frankfurter Mitternacht |
+| `sensor.fra_betriebsrichtung_noise_forecast_today` | Prognostizierte Stunden bis Frankfurter Mitternacht |
+| `sensor.fra_betriebsrichtung_noise_yesterday` | Bestätigte Stunden am Vortag |
+| `sensor.fra_betriebsrichtung_noise_last_7_days` | Bestätigte Stunden in den letzten 168 Stunden |
+| `sensor.fra_betriebsrichtung_current_duration` | Minuten seit gemeldetem oder abgesichertem Beginn |
+| `sensor.fra_betriebsrichtung_data_source` | Verwendete Quellen, anfangs deaktiviert |
+| `sensor.fra_betriebsrichtung_last_success` | Letzter erfolgreicher Abruf, anfangs deaktiviert |
+| `binary_sensor.fra_betriebsrichtung_fallback` | Ersatzquelle beteiligt, anfangs deaktiviert |
 
 Das Attribut `slots` enthält die gelieferten Prognoseabschnitte.
 `next_slot` bezeichnet den nächsten Abschnitt, der jetzt oder später beginnt.
@@ -143,6 +159,19 @@ Bei einem Wechsel wie `BR 07 / BR 25` können beide Lärmrichtungen eine
 Vorwarnung auslösen. [Alle Attribute](../README.md#entity-attributes)
 
 ## Events
+
+Die [Event-Referenz](Events.md) enthält alle 15 Events, die Felder und eine
+Beispielautomation zum Aktualisieren einer gemeinsamen Benachrichtigung.
+`warning_id` bleibt während einer Warnung über mehrere Änderungen hinweg
+gleich. `revision` steigt mit jeder Nachricht. Ein Neuladen beginnt ohne
+Wiederholung bereits fälliger Warnungen.
+
+- `fra_betriebsrichtung_noise_warning_restored` meldet die Rückkehr eines ausdrücklich abgesagten Lärmbeginns.
+- `fra_betriebsrichtung_quiet_warning_cancelled` hebt eine angekündigte Ruhephase bei eindeutigem Gegenbeleg auf.
+- `fra_betriebsrichtung_quiet_rescheduled` meldet alten und neuen Beginn mit Verschiebung in Minuten.
+- `fra_betriebsrichtung_quiet_warning_restored` reaktiviert einen ausdrücklich abgesagten Ruhebeginn.
+
+Eine Lücke allein löst weder Absage noch Wiederherstellung aus.
 
 Ein Sensor zeigt dir den Zustand. Ein Event eignet sich für eine einmalige
 Reaktion auf eine Änderung. Die fünf zusätzlichen Events gibt es ab v0.7.1.
@@ -281,7 +310,10 @@ Die Diagnosesensoren `data_source`, `last_success` und der Binärsensor
 
 Auch ohne Zukunftsprognose bleiben bestätigte Stunden sichtbar. Rückdatierte
 Meldungen, die einen neueren Richtungswechsel überschreiben würden, werden
-zurückgehalten. Sie erscheinen in der Diagnose unter `data.errors`.
+zurückgehalten. Auch eine teilweise Überlappung bleibt geschützt. Bestätigt
+eine weitere Abfrage denselben Wechsel innerhalb der letzten beobachteten
+Phase, zählt nur die Zeit ab der ersten widersprüchlichen Meldung.
+Konflikte erscheinen in der Diagnose unter `data.errors`.
 
 ## Fehlersuche
 
