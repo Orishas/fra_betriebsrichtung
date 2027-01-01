@@ -79,6 +79,16 @@ Der Warnsensor zeigt möglichen Lärm im Hauptwarnfenster an. Seine Attribute
 `warning_start` und `warning_state` beschreiben die aktive Warnung.
 Bei ausgeschaltetem Sensor kann daher eine Ruheankündigung vorliegen.
 
+| Attribut des Warnsensors | Bedeutung |
+| --- | --- |
+| `warning_starts_in_minutes` | Minuten bis zum angekündigten Lärm- oder Ruhebeginn in `warning_start`. Nur bei aktiver Warnung vorhanden. |
+| `starts_in_minutes` | Minuten bis zum nächsten prognostizierten Lärmabschnitt in `next_slot`. |
+
+Um 13:25 Uhr verbleiben bei einer unsicheren Warnung für 14 Uhr noch
+35 Minuten. Beginnt der nächste prognostizierte Lärmabschnitt um 14:15 Uhr,
+zeigt der zweite Wert 50 Minuten an. Eine Prüfung genau zum Beginn wiederholt
+keine bereits versandte Warnung derselben Schwelle.
+
 Bei unveränderten Einstellungen bleiben IDs, Revisionen und gemeldete
 Schwellen nach einem Neustart erhalten. Der erste Abruf kann eine gespeicherte
 Warnung korrigieren. Bereits fällige Schwellen werden nicht nachgemeldet.

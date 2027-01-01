@@ -61,7 +61,8 @@ then restart Home Assistant.
    operations).
 3. Set the warning window from 0 to 360 minutes in 5-minute steps.
    The defaults are `BR 07` and 60 minutes. Choose a positive window for
-   advance notice. Zero provides no lead time.
+   advance notice. Zero only matches a check at the exact predicted start.
+   For an observed change use `fra_betriebsrichtung_noise_started`.
 
 4. Optionally add more noise warning times in 5-minute steps from 5 to 360.
    For example, combine 120 and 15 with the default 60 minutes.
@@ -103,8 +104,9 @@ direction from the integration, and shows:
 
 Solid segments indicate quiet periods, diagonal stripes indicate noise, dots
 indicate transitions and dashed outlines indicate missing forecasts. Hover,
-tap or slide across the timeline for times. Keyboard users can focus a segment
-with Tab, move along its row with the arrow keys and close details with Escape.
+tap or slide across the timeline for times. Use Tab to focus a segment or
+a whole row when intervals are narrow. Move with the arrow keys and dismiss
+the time label with Escape. Repeated local times include their time zone.
 
 Select a day or its noise total to inspect exact intervals. In compact mode,
 select the date below the bar. Dates and segments scroll together on narrow
@@ -279,7 +281,7 @@ Assistant or the integration is removed and added again.
 | `sensor.fra_betriebsrichtung_forecast` | `next_slot`, `slots`, `noise_direction`, `last_success`, `matching_samples`, `verified_samples`, `observed_periods` (when current data is missing), `source`, `last_update` |
 | `sensor.fra_betriebsrichtung_next_aircraft_noise` | `noise_direction`, `direction`, `transition`, `possible_start`, `single_direction_start`, `from`, `to`, `date`, `end`, `source`, `last_update` |
 | `binary_sensor.fra_betriebsrichtung_aircraft_noise` | `noise_direction`, `current_direction`, `source`, `last_update` |
-| `binary_sensor.fra_betriebsrichtung_aircraft_noise_warning` | `warning_minutes`, `starts_in_minutes`, `noise_direction`, `next_slot`, `source`, `last_update` |
+| `binary_sensor.fra_betriebsrichtung_aircraft_noise_warning` | `warning_minutes`, `starts_in_minutes`, `noise_direction`, `next_slot`, `source`, `last_update`, plus `warning_kind`, `warning_id`, `warning_revision`, `warning_state`, `warning_start` and `warning_starts_in_minutes` during an advisory |
 
 Missing attributes can be omitted. The `slots` list contains the periods
 supplied by the source, which can include earlier periods. Use `next_slot`
@@ -306,6 +308,9 @@ and an example automation for updating one notification in place.
 Warning events carry a stable `warning_id` and an increasing `revision` across
 reloads with the same settings. A gap can make a warning uncertain. The warning
 sensor exposes the active ID, revision, kind, start and state.
+Use `warning_starts_in_minutes` with `warning_start` for the announced phase.
+The original `starts_in_minutes` still tracks the next noise slot. The two
+can differ during uncertain forecasts or quiet advisories.
 
 - `fra_betriebsrichtung_noise_warning_restored` reactivates a cancelled noise start.
 - `fra_betriebsrichtung_quiet_warning_cancelled` withdraws a quiet start on explicit contrary evidence.
@@ -421,7 +426,7 @@ and `last_success` and binary sensor `fallback` start disabled.
 
 | Event | When it fires |
 | --- | --- |
-| `fra_betriebsrichtung_noise_warning_cancelled` | A forecast explicitly replaces a warned start with quiet operation and has no later noise start. |
+| `fra_betriebsrichtung_noise_warning_cancelled` | The warned start is contradicted without a replacement or a previously cancelled start takes priority. |
 | `fra_betriebsrichtung_noise_rescheduled` | The next warned start moves. Includes `old_start`, `new_start` and signed `shift_minutes`. |
 | `fra_betriebsrichtung_data_unavailable` | Both sources fail after a successful update, once per outage. |
 | `fra_betriebsrichtung_data_restored` | The next usable update succeeds. |

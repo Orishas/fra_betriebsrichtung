@@ -116,7 +116,7 @@ try {
     );
     await card.evaluate((c) => c.setConfig({ show_history: false }));
     await card.locator(".day").first().press("Enter");
-    await card.locator(".seg").first().focus();
+    await card.locator(".track[data-track], button.seg").first().focus();
     await page.keyboard.press("ArrowRight");
     assert(await card.locator(".tooltip").isVisible());
     await page.keyboard.press("Escape");
@@ -258,6 +258,15 @@ try {
       await card.locator(".compact-scroll").evaluate((el) => el.scrollLeft > 0),
     );
     assert(await checkAlignment());
+    assert.match(
+      await card.locator(".quality").last().innerText(),
+      /Prognose mit Lücken/,
+    );
+    assert.match(
+      await card.locator(".ticks button").last().innerText(),
+      /18.*7/,
+    );
+    await audit();
     await snap("ten-days");
     await page.keyboard.press("Shift+Tab");
     await card.locator(".track.bar").focus();
@@ -388,6 +397,49 @@ try {
       await audit();
       await snap("dst" + length + "-");
     }
+    await card.evaluate((c) => {
+      Date.now = () => +new Date(2026, 9, 25);
+      const f = c._hass.states["sensor.fra_betriebsrichtung_forecast"];
+      f.attributes.slots = [
+        {
+          start: "2026-10-25T02:30:00+02:00",
+          end: "2026-10-25T02:30:00+01:00",
+          direction: "BR 07",
+        },
+      ];
+      c.setConfig({ days: 1, include_current: false, show_footer: false });
+    });
+    const repeated = card.locator(".row [data-track]");
+    await repeated.focus();
+    await page.keyboard.press("ArrowRight");
+    const label = await card.locator(".tooltip").innerText();
+    const zones = label.match(/02:30 (\S+)–02:30 (\S+)/);
+    assert.ok(zones, label);
+    assert.notEqual(zones[1], zones[2]);
+    await card.evaluate((c) => c._render());
+    assert.equal(await card.locator(".tooltip").innerText(), label);
+    await snap("repeat-");
+    await card.locator(".row .day").click();
+    assert.ok((await card.locator(".periods").innerText()).includes(zones[0]));
+    await snap("interval-");
+    await audit();
+    await card.evaluate((c) =>
+      c.setConfig({
+        days: 1,
+        layout: "compact",
+        include_current: false,
+        show_footer: false,
+      }),
+    );
+    await card.locator(".track.bar").focus();
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await card.locator(".tooltip").innerText(), label);
+    assert(
+      (await card.locator(".tooltip").boundingBox()).y >=
+        (await card.locator(".ticks").boundingBox()).y,
+    );
+    await audit();
+    await snap("compact-repeat-");
     assert.deepEqual(errors, []);
     console.log(width, "ok");
     await page.close();

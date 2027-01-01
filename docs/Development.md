@@ -1,6 +1,6 @@
 # Upgrading and validating FRA Betriebsrichtung
 
-## Upgrade from v0.7.4, v1.0.0, v1.0.1 or v1.0.2
+## Upgrade from v0.7.4, v1.0.0, v1.0.1, v1.0.2 or v1.0.3
 
 1. Back up the Home Assistant configuration and local storage. Record the current
    entity IDs, direction option, warning window and any custom card settings.
@@ -54,8 +54,12 @@ frontend modules with `node scripts/build_card.mjs`. Run
 
 ## Ongoing field validation
 
-The 90-day simulation exercises the old history format, options, intermittent
-data, a 50-hour gap, weekly store reloads, duplicate warning checks and the autumn clock change.
+The 365-day simulation exercises the old history format, options, intermittent
+data, a 50-hour gap, weekly store reloads, duplicate warning checks and both clock changes.
+The test evaluates 17,520 half-hour steps including the outage and checks
+stale forecasts twice at the same boundary. It batches disk writes between
+weekly checkpoints and reloads the history and prediction samples from
+Home Assistant storage. Production storage writes are unchanged.
 Core tests render both event guide templates using real event payloads.
 It cannot establish live forecast accuracy or prove delivery of automations.
 

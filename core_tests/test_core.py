@@ -114,6 +114,7 @@ async def _exercise_core(config_dir):
         assert warning.is_on is True
         fetch.assert_awaited_once()
         [notice] = await expect("noise_warning")
+        assert warning.extra_state_attributes["warning_starts_in_minutes"] == 60
         assert warning.extra_state_attributes["warning_id"] == notice["warning_id"]
         assert notice["starts_in_minutes"] == notice["warning_minutes"] == 60
         tick(clock.return_value)

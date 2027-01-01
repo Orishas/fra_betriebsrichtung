@@ -27,7 +27,23 @@ function formatTime(hass, date) {
   } else if (format === "24") {
     options.hour12 = false;
   }
-  return date.toLocaleTimeString(language, options);
+  // Label both occurrences of a repeated local time, including half-hour
+  // transitions. Derive the offset change from nearby instants.
+  const hour = 3600000;
+  const repeated = [-1, 1].some((sign) => {
+    const delta =
+      new Date(+date + sign * 2 * hour).getTimezoneOffset() -
+      date.getTimezoneOffset();
+    if (!delta || Math.sign(delta) !== sign) return false;
+    const other = new Date(+date + delta * MINUTE_MS);
+    return other.getTimezoneOffset() === date.getTimezoneOffset() + delta;
+  });
+  const label = date.toLocaleTimeString(language, options);
+  if (!repeated) return label;
+  const zone = new Intl.DateTimeFormat(language, { timeZoneName: "short" })
+    .formatToParts(date)
+    .find((part) => part.type === "timeZoneName");
+  return label + " " + zone.value;
 }
 
 function formatDay(hass, date, withYear) {

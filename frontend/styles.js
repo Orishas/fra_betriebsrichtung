@@ -138,6 +138,7 @@ const STYLES = `
     visibility: hidden;
   }
   .tooltip.visible { visibility: visible; }
+  .tooltip.inline { position:static;transform:none !important;margin:4px 0;max-width:100%;box-sizing:border-box;box-shadow:none; }
   @container (max-width: 325px) {
     .hero { grid-template-columns: 1fr; }
     .next { text-align: left; }
@@ -192,7 +193,7 @@ const STYLES = `
   .guides i { position:absolute;height:100%;border-left:1px solid var(--fra-paper);opacity:.55; }
   .track .now { height:100%;top:0; }
   .reference { position:absolute;inset-block:0;border-left:2px dashed var(--fra-paper);opacity:.85;pointer-events:none; }
-  .track.bar:focus-visible { outline:2px solid var(--fra-ink);outline-offset:2px; }
+  .track[tabindex]:focus-visible { outline:2px solid var(--fra-ink);outline-offset:2px; }
   .day:hover,.amount:hover,.ticks button:hover { text-decoration:underline; }
   .amount:focus-visible,.day:focus-visible { outline-offset:-2px; }
   .compact-scroll { overflow-x:auto;padding:3px; margin:-3px; }
@@ -202,6 +203,7 @@ const STYLES = `
   .periods { padding:12px 0;border-block:1px solid var(--fra-track);font-size:12px; }
   .periods ul { list-style:none;margin:8px 0;padding:0; }
   .periods li { display:grid;grid-template-columns: 1.15fr 1.3fr .8fr;align-items:center;gap:6px;padding:6px 0; }
+  .periods li span:first-child { text-wrap:balance; }
   .periods li span:last-child { text-align:right; }
   .periods i { display:inline-block;width:12px;height:10px;border-radius:2px;margin-right:6px; }
   .periods strong { font-size:13px; }

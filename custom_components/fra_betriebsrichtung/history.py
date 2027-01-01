@@ -114,9 +114,16 @@ class DirectionHistory:
         self, data: FraBetriebsrichtungData, now: datetime
     ) -> FraBetriebsrichtungData:
         """Quarantine conflicts, accepting only newly observed time after corroboration."""
-        key = (data.current_direction, _instant(data.current_since_start))
-        if self._anchor and self._anchor[:2] == key:
-            # The opposing period may already have rolled out of retention.
+        direction = data.current_direction
+        start = _instant(data.current_since_start)
+        if (
+            self._anchor
+            and self._anchor[0] == direction
+            and start
+            and start <= self._anchor[2]
+        ):
+            # A correction before the first safe observation is still the
+            # protected phase, even once the opposing period has expired.
             self._pending = None
             safe = self._anchor[2]
             return replace(
@@ -127,12 +134,10 @@ class DirectionHistory:
                 ),
             )
         if not self.contradicts_history(data):
-            if all(key):
+            if start and direction:
                 self._anchor = None
             self._pending = None
             return data
-        start = _instant(data.current_since_start)
-        direction = data.current_direction
         assert start and direction
         latest = self.periods[-1]
         stamp = now.astimezone(UTC)

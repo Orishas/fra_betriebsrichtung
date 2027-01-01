@@ -671,6 +671,13 @@ test("the two Berlin 02:30 boundaries carry different zone labels", () => {
     const match = detail.match(/02:30 ([^<]+)–02:30 ([^<]+)</);
     assert.ok(match);
     assert.notEqual(match[1], match[2]);
+    const description = card._segmentDescription({
+      start: Date.parse("2026-10-25T02:30:00+02:00"),
+      end: Date.parse("2026-10-25T02:30:00+01:00"),
+      kind: "noise",
+      direction: "BR 07",
+    });
+    assert.ok(description.includes(match[0].slice(0, -1)), description);
   } finally {
     if (previous === undefined) delete process.env.TZ;
     else process.env.TZ = previous;

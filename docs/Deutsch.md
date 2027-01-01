@@ -62,6 +62,9 @@ type: custom:fra-betriebsrichtung-card
 
 - **Tagesansicht** — Tippe auf den Tag oder die Stundenzahl rechts.
   Die Liste zeigt Beginn, Ende und Dauer der einzelnen Abschnitte.
+  Bei kurzen Abschnitten fokussiert Tab die ganze Zeile. Mit den Pfeiltasten
+  wechselst du zwischen Abschnitten. Doppelte Ortszeiten bei der Zeitumstellung
+  enthalten die Zeitzone.
 - **Kompaktansicht** — Tippe auf das Datum unter dem Balken. Mit Tab und
   den Pfeiltasten kannst du Zeiträume erkunden. Balken und Datum scrollen
   gemeinsam. Bei einem Tageswechsel siehst du beide Daten. Escape schließt den Hinweis.
@@ -215,7 +218,9 @@ bestätigt und die Integration ihn abruft, folgen gleichzeitig der
 Richtungswechsel und der Lärmbeginn. Für eine einzelne Nachricht genügt
 eines dieser beiden Events.
 
-Beim Start oder Neuladen löst die erste erfolgreiche Abfrage keine Events aus.
+Beim Start oder Neuladen legt die erste erfolgreiche Abfrage die aktuelle
+Richtung als Vergleichswert fest. Bereits gespeicherte Warnungen können bei
+dieser Abfrage verschoben, abgesagt oder wiederhergestellt werden.
 Eine bereits laufende Vorwarnung wird nicht nachgeholt. Derselbe Startzeitpunkt
 wird je Vorwarnzeit einmal gemeldet. Du kannst zusätzlich zur Hauptwarnzeit
 weitere Zeiten für Fluglärm wählen, etwa 120 und 15 Minuten. Der Binärsensor
@@ -224,6 +229,14 @@ gleichzeitig erreicht, gilt die kürzeste fällige Zeit (`warning_minutes`). Ein
 Beginn kann eine weitere Warnung auslösen. Verschiebt sich ein angekündigter
 Start von 14 auf 15 Uhr und wieder zurück, erhältst du zwei Verschiebungsmeldungen.
 Die bereits versandte Warnung für 14 Uhr wird bei derselben Schwelle nicht wiederholt.
+Das gilt auch bei mehreren Prüfungen genau um 14 Uhr. Eine Vorwarnzeit von
+0 Minuten greift nur bei einer Prüfung exakt zum Beginn. Für eine Meldung
+beim bestätigten Wechsel nutze `fra_betriebsrichtung_noise_started`.
+
+Am Warnsensor gehört `warning_starts_in_minutes` zum angekündigten Beginn
+`warning_start`. Der bestehende Wert `starts_in_minutes` gehört zum nächsten
+prognostizierten Lärmabschnitt `next_slot`. Bei einer Lücke oder einer
+Ruheankündigung können diese Werte voneinander abweichen.
 
 Liefert die Ersatzquelle vorübergehend nur eine Prognose, bleibt die letzte
 bestätigte Richtung intern gespeichert. Bei der Rückkehr vergleicht die

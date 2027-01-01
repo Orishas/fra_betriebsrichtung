@@ -19,8 +19,23 @@ from custom_components.fra_betriebsrichtung.models import (
 from custom_components.fra_betriebsrichtung.verification import ForecastVerification
 
 
-def test_ninety_days(tmp_path):
-    """Cover migration, a fall clock change, outages and weekly reloads."""
+class WeeklyCheckpoint:
+    """Coalesce simulated disk writes between real HA store reloads."""
+
+    def __init__(self, store):
+        self.store = store
+        self.pending = None
+
+    async def async_save(self, rows):
+        self.pending = rows
+
+    async def flush(self):
+        if self.pending is not None:
+            await self.store.async_save(self.pending)
+
+
+def test_full_year(tmp_path):
+    """Cover migration, both clock changes, outages and weekly reloads."""
     asyncio.run(_exercise(str(tmp_path)))
 
 
@@ -48,24 +63,31 @@ async def _exercise(folder):
         "120",
         "15",
     ]
-    history = None
+    history = score = None
     notices = []
     bus = SimpleNamespace(
         async_fire=lambda name, data: notices.append((name, data["start"]))
     )
     events = FraEvents(SimpleNamespace(bus=bus), "BR 07", 60)
-    for index in range(90 * 48):
+    for index in range(365 * 48):
         now = zero + index * step
         if index % (7 * 48) == 0:
             previous = history.periods if history else None
+            if history and score:
+                await history.store.flush()
+                await score.store.flush()
+                previous_samples = score.samples
             history = DirectionHistory(hass, key)
             score = ForecastVerification(hass, key)
             await history.async_load()
             await score.async_load()
             if index:
                 assert previous == history.periods
+                assert previous_samples == score.samples
             else:
                 assert history.periods[0].start == zero - step
+            history.store = WeeklyCheckpoint(history.store)
+            score.store = WeeklyCheckpoint(score.store)
         if 200 <= index < 300:
             continue
         start = now.replace(hour=now.hour // 6 * 6, minute=0)
@@ -109,6 +131,10 @@ async def _exercise(folder):
             events = FraEvents(SimpleNamespace(bus=bus), "BR 07", 60)
             events.restore(snapshot)
         events.check_warning(prediction, now)
+        if index % 12 == 11:
+            # Exercise the stale forecast exactly at its start before the next poll.
+            events.check_warning(prediction, change)
+            events.check_warning(prediction, change)
         periods = await history.async_record(data, now)
         hits, total = await score.async_score(data, periods, now)
         assert 0 <= hits <= total <= 168
@@ -119,4 +145,4 @@ async def _exercise(folder):
                 b.start - a.end > timedelta(days=1) for a, b in pairwise(periods)
             )
     assert 0 < hits < total
-    assert len(notices) == len(set(notices)) > 340
+    assert len(notices) == len(set(notices)) > 1440
