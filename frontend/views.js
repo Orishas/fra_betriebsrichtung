@@ -227,6 +227,9 @@ class FraViews extends FraTimeline {
     const count = Number(attr.verified_samples),
       matches = Number(attr.matching_samples);
     const active = timeline.find((t) => t.start <= now && now < t.end);
+    const visibleEnd = midnight(startOfDay(new Date(now)), this._config.days);
+    const last = timeline.at(-1)?.end;
+    const partialDay = last && last < visibleEnd && +startOfDay(last) !== +last;
     const status =
       !forecast ||
       ["unavailable", "unknown"].includes(forecast.state) ||
@@ -234,7 +237,10 @@ class FraViews extends FraTimeline {
         ? localeText(hass, "Keine Zeitprognose", "No timed forecast")
         : !active || active.kind === "gap"
           ? localeText(hass, "Prognoselücke", "Forecast gap")
-          : timeline.some((t) => t.kind === "gap" && t.end > now)
+          : partialDay ||
+              timeline.some(
+                (t) => t.kind === "gap" && t.end > now && t.start < visibleEnd,
+              )
             ? localeText(hass, "Prognose mit Lücken", "Gaps in forecast")
             : localeText(hass, "Prognose verfügbar", "Forecast available");
     const result =

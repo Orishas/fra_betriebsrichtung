@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from enum import StrEnum
 from itertools import zip_longest
 from math import ceil
 from uuid import uuid4
@@ -212,15 +213,25 @@ class FraEvents:
     @property
     def warning_attributes(self):
         """Describe the active advisory independently of the sensor threshold."""
+        return self.warning_attributes_at(None)
+
+    def warning_attributes_at(self, now: datetime | None) -> dict:
+        """Count down to the announced start even if a different slot is forecast."""
         for tracker in (self._noise_alert, self._quiet_alert):
             if alert := tracker.active:
-                return {
+                attrs = {
                     "warning_id": alert.warning_id,
                     "warning_revision": alert.revision,
                     "warning_kind": "quiet" if tracker.quiet else "noise",
                     "warning_start": alert.start.isoformat(),
-                    "warning_state": alert.state,
+                    "warning_state": alert.state.value,
                 }
+                if now is not None:
+                    attrs["warning_starts_in_minutes"] = max(
+                        0,
+                        ceil((alert.start - now.astimezone(UTC)).total_seconds() / 60),
+                    )
+                return attrs
         return {}
 
     def failed(self) -> None:
@@ -313,12 +324,20 @@ def warning_store(hass, entry_id):
     return Store(hass, 1, f"{DOMAIN}.{entry_id}.warnings", atomic_writes=True)
 
 
+class WarningState(StrEnum):
+    """Stable values for the warning sensor and the version-1 store."""
+
+    ANNOUNCED = "announced"
+    UNCERTAIN = "uncertain"
+    CANCELLED = "cancelled"
+
+
 @dataclass
 class _Alert:
     start: datetime
     warning_id: str = field(default_factory=lambda: uuid4().hex)
     revision: int = 0
-    state: str = "announced"
+    state: WarningState = WarningState.ANNOUNCED
 
     def snapshot(self):
         return {**vars(self), "start": self.start.isoformat()}
@@ -377,16 +396,22 @@ class _Warning:
                 or rev < 1
             ):
                 continue
+            try:
+                state = WarningState(state)
+            except ValueError:
+                continue
             alert = _Alert(start, uid, rev, state)
-            if state == "cancelled":
+            if state == WarningState.CANCELLED:
                 self.cancelled[start] = alert
-            elif state in ("announced", "uncertain"):
+            else:
                 self.active = alert
 
     def expire(self, now):
-        self.sent = {pair for pair in self.sent if pair[0] > now}
+        # Both slot selectors include the exact start (zero-minute windows).
+        # Keep threshold receipts for that same inclusive boundary.
+        self.sent = {pair for pair in self.sent if pair[0] >= now}
         self.cancelled = {t: a for t, a in self.cancelled.items() if t > now}
-        if self.active and self.active.start <= now:
+        if self.active and self.active.start < now:
             self.active = None
 
     def emit(self, event, data, **payload):
@@ -408,7 +433,7 @@ class _Warning:
         if not self.active:
             return
         old = self.active.start
-        self.active.state = "announced"
+        self.active.state = WarningState.ANNOUNCED
         if old == start:
             return
         # A gap or a mixed prediction cannot retract a previous notice.
@@ -421,13 +446,13 @@ class _Warning:
             None,
         )
         if replacement not in DIRECTION_OPTIONS:
-            self.active.state = "uncertain"
+            self.active.state = WarningState.UNCERTAIN
             return
         still_expected = (
             (replacement != self.noise) if self.quiet else (replacement == self.noise)
         )
         if still_expected and (not start or start > old):
-            self.active.state = "uncertain"
+            self.active.state = WarningState.UNCERTAIN
             return
         if start and start not in self.cancelled:
             self.emit(
@@ -439,7 +464,7 @@ class _Warning:
             )
             self.active.start = start
         else:
-            self.active.state = "cancelled"
+            self.active.state = WarningState.CANCELLED
             self.cancelled[old] = self.active
             self.emit(
                 EVENT_QUIET_CANCELLED if self.quiet else EVENT_NOISE_CANCELLED,
@@ -457,12 +482,14 @@ class _Warning:
             slot = next_noise_slot(data, self.noise, now)
             start = slot_start_datetime(slot) if slot else None
         self.revise(data, start)
-        if start is None or (self.active and self.active.state == "uncertain"):
+        if start is None or (
+            self.active and self.active.state == WarningState.UNCERTAIN
+        ):
             return
         lead = ceil((start - now).total_seconds() / 60)
         if start in self.cancelled:
             self.active = self.cancelled.pop(start)
-            self.active.state = "announced"
+            self.active.state = WarningState.ANNOUNCED
             self.emit(
                 EVENT_QUIET_RESTORED if self.quiet else EVENT_NOISE_RESTORED,
                 data,

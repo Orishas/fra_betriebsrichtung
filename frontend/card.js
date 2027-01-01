@@ -215,18 +215,20 @@ class FraBetriebsrichtungCard extends FraViews {
     const scrollLeft =
       this.shadowRoot.querySelector(".compact-scroll")?.scrollLeft || 0;
     const selected = this.shadowRoot.querySelector(
-      ".track.bar .selected",
+      ".track:focus .selected, .track.bar .selected",
     )?.dataset;
     const focused = this.shadowRoot.activeElement;
     const focusTarget = focused?.matches("summary")
       ? ".week summary"
-      : focused?.dataset.day
-        ? `${focused.classList.contains("day") ? ".day" : focused.classList.contains("amount") ? ".amount" : "button"}[data-day="${focused.dataset.day}"]`
-        : focused?.matches(".seg")
-          ? `button.seg[data-start="${focused.dataset.start}"]`
-          : [".track.bar", ".name", ".hero"].find((selector) =>
-              focused?.matches(selector),
-            );
+      : focused?.dataset.track
+        ? `[data-track="${focused.dataset.track}"]`
+        : focused?.dataset.day
+          ? `${focused.classList.contains("day") ? ".day" : focused.classList.contains("amount") ? ".amount" : "button"}[data-day="${focused.dataset.day}"]`
+          : focused?.matches(".seg")
+            ? `button.seg[data-start="${focused.dataset.start}"]`
+            : [".track.bar", ".name", ".hero"].find((selector) =>
+                focused?.matches(selector),
+              );
     this.shadowRoot.innerHTML = `
       <style>${STYLES}</style>
       <ha-card class="${update ? "updated" : ""}">
@@ -250,29 +252,30 @@ class FraBetriebsrichtungCard extends FraViews {
     `;
     this._attachHandlers(resolved);
     const scroller = this.shadowRoot.querySelector(".compact-scroll");
-    if (scroller) {
-      scroller.scrollLeft = scrollLeft;
-      if (selected) {
-        const segments = [...scroller.querySelectorAll(".seg")];
-        const same = segments.find(
+    if (scroller) scroller.scrollLeft = scrollLeft;
+    const activeTrack = focused?.dataset.track
+      ? this.shadowRoot.querySelector(focusTarget)
+      : scroller;
+    if (activeTrack && selected) {
+      const segments = [...activeTrack.querySelectorAll(".seg")];
+      const same = segments.find(
+        ({ dataset }) =>
+          dataset.start === selected.start && dataset.end === selected.end,
+      );
+      // The minute marker splits one interval into two moving parts.
+      const midpoint = (+selected.start + +selected.end) / 2;
+      const retained =
+        same ??
+        segments.find(
           ({ dataset }) =>
-            dataset.start === selected.start && dataset.end === selected.end,
+            dataset.kind === selected.kind &&
+            dataset.direction === selected.direction &&
+            (dataset.start === selected.start ||
+              dataset.end === selected.end) &&
+            +dataset.start <= midpoint &&
+            midpoint < +dataset.end,
         );
-        // The minute marker splits one interval into two moving parts.
-        const midpoint = (+selected.start + +selected.end) / 2;
-        const retained =
-          same ??
-          segments.find(
-            ({ dataset }) =>
-              dataset.kind === selected.kind &&
-              dataset.direction === selected.direction &&
-              (dataset.start === selected.start ||
-                dataset.end === selected.end) &&
-              +dataset.start <= midpoint &&
-              midpoint < +dataset.end,
-          );
-        retained?.classList.add("selected");
-      }
+      retained?.classList.add("selected");
     }
     if (focusTarget)
       this.shadowRoot
@@ -319,6 +322,15 @@ class FraBetriebsrichtungCard extends FraViews {
         return;
       }
       tooltip.textContent = this._segmentDescription(segment.dataset);
+      const row = segment.closest(".row, .compact-scroll");
+      // Keep time labels and the header visible during keyboard exploration.
+      const inline = row && row.querySelector(":focus-visible");
+      tooltip.classList.toggle("inline", Boolean(inline));
+      if (inline) {
+        if (row.nextElementSibling !== tooltip) row.after(tooltip);
+        tooltip.classList.add("visible");
+        return;
+      }
       const cardRect = root.querySelector("ha-card").getBoundingClientRect();
       const rect = segment.getBoundingClientRect();
       const inset = tooltip.offsetWidth / 2 + 6;
@@ -337,7 +349,7 @@ class FraBetriebsrichtungCard extends FraViews {
     };
     const hideTooltip = () => {
       if (tooltip) {
-        tooltip.classList.remove("visible");
+        tooltip.classList.remove("visible", "inline");
       }
     };
 
@@ -360,7 +372,7 @@ class FraBetriebsrichtungCard extends FraViews {
       if (!event.relatedTarget?.closest?.(".seg")) hideTooltip();
     });
     root.querySelectorAll(".track:not(.week-row .track)").forEach((track) => {
-      const compact = track.classList.contains("bar");
+      const compact = track.matches(".bar, [data-track]");
       const choose = (target, reveal = false) => {
         if (!target) return;
         track.querySelector(".selected")?.classList.remove("selected");

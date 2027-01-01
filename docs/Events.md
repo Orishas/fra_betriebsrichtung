@@ -58,6 +58,16 @@ about quiet. Look for `warning_kind` (noise or quiet), `warning_id`,
 `warning_revision`, `warning_start` and `warning_state`. These attributes
 disappear when no advisory is active.
 
+| Warning sensor attribute | Meaning |
+| --- | --- |
+| `warning_starts_in_minutes` | Minutes to the announced noise or quiet start in `warning_start`. Only present during an advisory. |
+| `starts_in_minutes` | Minutes to the next forecast noise slot in `next_slot`, regardless of advisory kind. |
+
+At 13:25 an uncertain advisory for 14:00 has 35 minutes left. If the next
+forecast noise slot begins at 14:15, the second value is 50. Repeated checks
+at the exact same start do not repeat a sent threshold. A zero-minute
+threshold requires a check at the exact start.
+
 ```mermaid
 stateDiagram-v2
     [*] --> announced : threshold reached

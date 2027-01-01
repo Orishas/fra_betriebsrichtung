@@ -148,3 +148,85 @@ def test_anchor_after_storage_reload():
         )
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("quiet", [True, False])
+@pytest.mark.parametrize("window", [0, 60])
+def test_identical_boundary_polls_and_reload(quiet, window):
+    calls = []
+
+    def create():
+        bus = SimpleNamespace(async_fire=lambda name, data: calls.append((name, data)))
+        return FraEvents(SimpleNamespace(bus=bus), N, window)
+
+    tracker = create()
+    data = sample(quiet)
+    tracker.check_warning(data, T - M)
+    tracker.check_warning(data, T)
+    tracker.check_warning(data, T)
+    again = create()
+    again.restore(tracker.snapshot())
+    again.check_warning(data, T)
+    assert len(calls) == 1
+    assert calls[0][1]["starts_in_minutes"] == (0 if not window else 1)
+    again.check_warning(data, T + timedelta(microseconds=1))
+    assert not again.warning_attributes
+
+
+def test_revised_source_timestamp_cannot_fill_gap():
+    async def exercise():
+        h = object.__new__(DirectionHistory)
+        h.periods = [Observation(T - 360 * M, T - 120 * M, Q)]
+        h._pending = None
+        h.store = AsyncMock()
+
+        async def record(now, start):
+            raw = Data(current_direction=N, current_since_start=start.isoformat())
+            checked = h.reconcile(raw, now)
+            await h.async_record(checked, now)
+            return checked.current_since_start
+
+        safe = T - 60 * M
+        original = T - 300 * M
+        assert await record(safe, original) is None
+        assert await record(T, original) == safe.isoformat()
+        week = timedelta(days=7)
+        await record(T + week - 120 * M, original)
+        for offset in [1, -1, 0]:
+            assert (
+                await record(T + week - 110 * M, original + offset * M)
+                == safe.isoformat()
+            )
+            assert h.periods[0].start == safe
+        newer = T + week - 100 * M
+        assert await record(T + week, newer) == newer.isoformat()
+
+    asyncio.run(exercise())
+
+
+def test_initial_refresh_revises_without_replaying_warning():
+    events, _ = track()
+    events.check_warning(sample(False), T - 40 * M)
+    other, after = track()
+    other.restore(events.snapshot())
+    other.update(None, sample(False, 15), T - 35 * M)
+    assert [(name, data["revision"]) for name, data in after] == [
+        ("noise_rescheduled", 2)
+    ]
+
+
+def test_uncertain_countdown_is_independent_of_replacement():
+    from custom_components.fra_betriebsrichtung.entity import (
+        next_noise_slot,
+        starts_in_minutes,
+    )
+
+    tracker, _ = track()
+    tracker.check_warning(sample(False), T - 40 * M)
+    data = sample(False, 15, True)
+    now = T - 35 * M
+    tracker.check_warning(data, now)
+    attrs = tracker.warning_attributes_at(now)
+    assert attrs["warning_state"] == "uncertain"
+    assert attrs["warning_starts_in_minutes"] == 35
+    assert starts_in_minutes(next_noise_slot(data, N, now), now) == 50

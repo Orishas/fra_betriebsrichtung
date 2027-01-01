@@ -191,7 +191,7 @@ class FraTimeline extends HTMLElement {
     return segments;
   }
 
-  _segmentHtml(segment, showLabel) {
+  _segmentHtml(segment, showLabel, grouped = showLabel) {
     const interval = segment.interval;
     const classes = ["seg", interval.kind];
     if (segment.past) {
@@ -217,8 +217,8 @@ class FraTimeline extends HTMLElement {
         return `<i class="confirmed-mark" aria-hidden="true" style="left:${(from - segment.start) * scale}%;width:${(to - from) * scale}%"></i>`;
       })
       .join("");
-    const element = showLabel ? "span" : "button";
-    const attrs = showLabel
+    const element = grouped ? "span" : "button";
+    const attrs = grouped
       ? 'aria-hidden="true"'
       : `type="button" aria-label="${escapeHtml(description)}"`;
     return `<${element} ${attrs} class="${classes.join(" ")}" style="flex: 0 0 ${segment.width.toFixed(3)}%;" data-start="${segment.start}" data-end="${segment.end}" data-kind="${interval.kind}" data-direction="${escapeHtml(interval.direction || "")}">${escapeHtml(label)}${markers}</${element}>`;
@@ -280,23 +280,7 @@ class FraTimeline extends HTMLElement {
           );
     const clock = (time) => {
       if (time === dayEnd && hass.locale?.time_format !== "12") return "24:00";
-      const date = new Date(time);
-      const label = formatTime(hass, date);
-      if (
-        hours > 24 &&
-        [-1, 1].some(
-          (offset) =>
-            new Date(+date + offset * 3600000).getHours() === date.getHours(),
-        )
-      ) {
-        const zone = new Intl.DateTimeFormat(hass.locale?.language, {
-          timeZoneName: "short",
-        })
-          .formatToParts(date)
-          .find((part) => part.type === "timeZoneName");
-        return label + " " + zone.value;
-      }
-      return label;
+      return formatTime(hass, new Date(time));
     };
     const list = blocks
       .map(
@@ -388,9 +372,14 @@ class FraTimeline extends HTMLElement {
           `<div class="scale"><span class="inset"></span><span class="hours">${labels}</span><span class="amount">${totals ? localize(hass, "legendNoise") : ""}</span></div>`,
         );
       }
+      // A 160px mobile track needs 15% for a 24px tap target.
+      const grouped = segments.some((seg) => seg.width < 15);
+      const navigation = grouped
+        ? ` data-track="${start}" role="group" tabindex="0" aria-label="${full} · ${localeText(hass, "Prognose mit Pfeiltasten erkunden", "Explore forecast with arrow keys")}"`
+        : "";
       rows.push(`<div class="row${i === 0 ? " today" : ""}${weekend ? " weekend" : ""}">
         <button class="day" ${toggle}>${label}</button>
-        <div class="track">${segments.map((seg) => this._segmentHtml(seg, false)).join("")}<span class="guides">${grid}</span>${marker}</div>
+        <div class="track"${navigation}>${segments.map((seg) => this._segmentHtml(seg, false, grouped)).join("")}<span class="guides">${grid}</span>${marker}</div>
         <button class="amount" ${toggle}>${totals ? total : ""}<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 5l3 3 3-3" stroke="currentColor" fill="none" stroke-width="1.5"/></svg></button>
         </div>${detail}`);
     }
@@ -421,8 +410,20 @@ class FraTimeline extends HTMLElement {
         to,
       );
       const width = (100 * (Math.min(end, to) - from)) / (end - start);
+      const dateLabel =
+        days > 5
+          ? new Date(from).toLocaleDateString(this._hass.locale?.language, {
+              day: "numeric",
+              month: "numeric",
+            })
+          : new Date(from).getDate() === 1 || i === 0
+            ? new Date(from).toLocaleDateString(this._hass.locale?.language, {
+                day: "numeric",
+                month: "short",
+              })
+            : new Date(from).getDate();
       ticks.push(
-        `<button data-day="${from}" aria-label="${date}${summary ? " · " + summary : ""}" aria-controls="day-${from}" aria-expanded="${this._openDay === from}" style="flex:1 0 ${width}%">${new Date(from).getDate() === 1 || i === 0 ? new Date(from).toLocaleDateString(this._hass.locale?.language, { day: "numeric", month: "short" }) : new Date(from).getDate()}</button>`,
+        `<button data-day="${from}" aria-label="${dateLabel} · ${date}${summary ? " · " + summary : ""}" aria-controls="day-${from}" aria-expanded="${this._openDay === from}" style="flex:1 0 ${width}%">${dateLabel}</button>`,
       );
       details.push(detail);
     }

@@ -1,5 +1,17 @@
 # Changes since v0.7.4
 
+## 1.0.4
+
+- Prevent duplicate noise and quiet warnings at the exact forecast start,
+  including repeated checks and reloads with a zero-minute threshold.
+- Keep the protected observation boundary when a provider revises an
+  earlier timestamp after the opposing period expires.
+- Add `warning_starts_in_minutes` for the announced phase. The existing
+  `starts_in_minutes` still describes the next forecast noise slot.
+- Distinguish repeated local times in tooltips, summaries and day details.
+  Use arrow navigation for densely packed day intervals.
+- Clarify first-refresh events and extend the regression simulation to 365 days.
+
 ## 1.0.3
 
 - Restore cancelled noise and quiet starts even after intervening forecasts.
