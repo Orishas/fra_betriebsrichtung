@@ -47,6 +47,9 @@ def _instant(value: str | None) -> datetime | None:
 class DirectionHistory:
     """Keep only dated observations from this entry, independent of noise settings."""
 
+    _anchor: tuple[str, datetime, datetime] | None = None
+    _saved_anchor = None
+
     def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
         self.store = Store(hass, 1, f"{DOMAIN}.{entry_id}.history", atomic_writes=True)
         self.periods: list[Observation] = []
@@ -63,6 +66,21 @@ class DirectionHistory:
             return
         for record in records:
             if not isinstance(record, dict):
+                continue
+            if record.get("protected") is True:
+                original = _instant(record.get("since"))
+                safe = _instant(record.get("safe"))
+                if (
+                    original
+                    and safe
+                    and original < safe
+                    and record.get("direction") in DIRECTION_OPTIONS
+                ):
+                    self._anchor = self._saved_anchor = (
+                        record["direction"],
+                        original,
+                        safe,
+                    )
                 continue
             start = _instant(record.get("start"))
             end = _instant(record.get("end"))
@@ -96,7 +114,21 @@ class DirectionHistory:
         self, data: FraBetriebsrichtungData, now: datetime
     ) -> FraBetriebsrichtungData:
         """Quarantine conflicts, accepting only newly observed time after corroboration."""
+        key = (data.current_direction, _instant(data.current_since_start))
+        if self._anchor and self._anchor[:2] == key:
+            # The opposing period may already have rolled out of retention.
+            self._pending = None
+            safe = self._anchor[2]
+            return replace(
+                data,
+                current_since_start=safe.isoformat(),
+                current_duration_minutes=max(
+                    0, int((now.astimezone(UTC) - safe).total_seconds() / 60)
+                ),
+            )
         if not self.contradicts_history(data):
+            if all(key):
+                self._anchor = None
             self._pending = None
             return data
         start = _instant(data.current_since_start)
@@ -124,6 +156,7 @@ class DirectionHistory:
                 current_duration_minutes=None,
             )
         self._pending = None
+        self._anchor = (direction, start, safe)
         return replace(
             data,
             current_since_start=safe.isoformat(),
@@ -160,10 +193,22 @@ class DirectionHistory:
             ):
                 current = replace(current, start=periods.pop().start)
             periods.append(current)
-        if periods != self.periods:
+        if periods != self.periods or self._anchor != self._saved_anchor:
             self.periods = periods
             try:
-                await self.store.async_save([p.as_dict() for p in periods])
+                rows = [p.as_dict() for p in periods]
+                if self._anchor:
+                    direction, original, safe = self._anchor
+                    rows.append(
+                        {
+                            "protected": True,
+                            "direction": direction,
+                            "since": original.isoformat(),
+                            "safe": safe.isoformat(),
+                        }
+                    )
+                await self.store.async_save(rows)
+                self._saved_anchor = self._anchor
             except (HomeAssistantError, OSError):
                 _LOGGER.warning("Unable to save FRA history", exc_info=True)
         return tuple(periods)

@@ -316,7 +316,10 @@ test("the day grid respects both Frankfurt clock changes", () => {
         [{ start, end, kind: "noise", direction: "BR 07" }],
         +start,
       );
-      assert.match(html, new RegExp("Zeitumstellung · " + hours + " h"));
+      assert.match(
+        html,
+        new RegExp("Zeitumstellung · Tag mit " + hours + " Stunden"),
+      );
       assert.match(html, new RegExp("Fluglärm · " + hours + " h"));
       assert.equal((html.match(/class="day"/g) || []).length, 1);
     }
@@ -646,4 +649,30 @@ test("mixed phases distinguish a possible start from a single direction", () => 
   forecast.last_updated = hoursFromNow(-7);
   forecast.attributes.last_success = hoursFromNow(-1);
   assert.doesNotMatch(render(states), /footer stale/);
+});
+
+test("the two Berlin 02:30 boundaries carry different zone labels", () => {
+  const previous = process.env.TZ;
+  try {
+    process.env.TZ = "Europe/Berlin";
+    const card = new Card();
+    card._hass = { locale: { language: "de", time_format: "24" } };
+    const { detail } = card._dayDetails(
+      [
+        {
+          start: Date.parse("2026-10-25T02:30:00+02:00"),
+          end: Date.parse("2026-10-25T02:30:00+01:00"),
+          interval: { kind: "noise" },
+        },
+      ],
+      +new Date(2026, 9, 25),
+      +new Date(2026, 9, 26),
+    );
+    const match = detail.match(/02:30 ([^<]+)–02:30 ([^<]+)</);
+    assert.ok(match);
+    assert.notEqual(match[1], match[2]);
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
 });

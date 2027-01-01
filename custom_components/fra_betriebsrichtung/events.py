@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import logging
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from itertools import zip_longest
 from math import ceil
 from uuid import uuid4
 
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.storage import Store
 
 from .const import (
     DIRECTION_OPTIONS,
+    DOMAIN,
     EVENT_DATA_RESTORED,
     EVENT_DATA_UNAVAILABLE,
     EVENT_DIRECTION_CHANGED,
@@ -33,6 +38,7 @@ from .entity import (
     slot_matches_direction,
     slot_start_datetime,
 )
+from .history import _instant
 from .metrics import upcoming
 from .models import ForecastSlot, FraBetriebsrichtungData
 from .parser import normalize_direction
@@ -164,6 +170,59 @@ class FraEvents:
         self._confirmed: str | None = None
         self._failed = False
 
+    _store = None
+    _saved = None
+
+    async def async_load(self, hass, entry_id):
+        """Load the last warning cycles before establishing the poll baseline."""
+        self._store = warning_store(hass, entry_id)
+        try:
+            self._saved = await self._store.async_load()
+        except (HomeAssistantError, OSError):
+            logging.getLogger(__name__).warning(
+                "Unable to load FRA warnings", exc_info=True
+            )
+            return
+        self.restore(self._saved)
+
+    async def async_flush(self):
+        """Finish a queued store write before another entry instance loads."""
+        if self._store:
+            try:
+                await self._store.async_save(self.snapshot())
+            except (HomeAssistantError, OSError):
+                logging.getLogger(__name__).warning(
+                    "Unable to save FRA warnings", exc_info=True
+                )
+
+    def snapshot(self):
+        """Return a detached JSON snapshot including the applicable settings."""
+        return {
+            "direction": self._noise,
+            "noise": self._noise_alert.snapshot(),
+            "quiet": self._quiet_alert.snapshot(),
+        }
+
+    def restore(self, snapshot):
+        """Ignore records from another local noise direction."""
+        if isinstance(snapshot, dict) and snapshot.get("direction") == self._noise:
+            self._noise_alert.restore(snapshot.get("noise"))
+            self._quiet_alert.restore(snapshot.get("quiet"))
+
+    @property
+    def warning_attributes(self):
+        """Describe the active advisory independently of the sensor threshold."""
+        for tracker in (self._noise_alert, self._quiet_alert):
+            if alert := tracker.active:
+                return {
+                    "warning_id": alert.warning_id,
+                    "warning_revision": alert.revision,
+                    "warning_kind": "quiet" if tracker.quiet else "noise",
+                    "warning_start": alert.start.isoformat(),
+                    "warning_state": alert.state,
+                }
+        return {}
+
     def failed(self) -> None:
         """Notify once per complete outage after at least one successful poll."""
         if not self._failed:
@@ -234,14 +293,35 @@ class FraEvents:
         self, data: FraBetriebsrichtungData, now: datetime, *, initial: bool = False
     ) -> None:
         """Advance both alert types on polling and on local minute ticks."""
-        if not data.current_direction:
-            return
+        now = now.astimezone(UTC)
+        for tracker in (self._noise_alert, self._quiet_alert):
+            tracker.expire(now)
         if data.current_direction == self._noise:
-            self._noise_alert.reset()
+            self._noise_alert.active = None
             self._quiet_alert.check(data, now, initial)
-        else:
-            self._quiet_alert.reset()
+        elif data.current_direction:
+            self._quiet_alert.active = None
             self._noise_alert.check(data, now, initial)
+
+        if self._store and (snapshot := self.snapshot()) != self._saved:
+            self._saved = snapshot
+            self._store.async_delay_save(lambda: snapshot, 0)
+
+
+def warning_store(hass, entry_id):
+    """Use a separate, entry-scoped atomic store."""
+    return Store(hass, 1, f"{DOMAIN}.{entry_id}.warnings", atomic_writes=True)
+
+
+@dataclass
+class _Alert:
+    start: datetime
+    warning_id: str = field(default_factory=lambda: uuid4().hex)
+    revision: int = 0
+    state: str = "announced"
+
+    def snapshot(self):
+        return {**vars(self), "start": self.start.isoformat()}
 
 
 class _Warning:
@@ -253,23 +333,70 @@ class _Warning:
         self.windows = windows
         self.quiet = quiet
         self.sent: set[tuple[datetime, int]] = set()
-        self.reset()
+        self.active: _Alert | None = None
+        self.cancelled: dict[datetime, _Alert] = {}
 
-    def reset(self):
-        self.start: datetime | None = None
-        self.cancelled = False
-        self.warning_id = None
-        self.revision = 0
+    def snapshot(self):
+        return {
+            "windows": sorted(self.windows),
+            "sent": [[t.isoformat(), m] for t, m in sorted(self.sent)],
+            "alerts": [
+                a.snapshot() for a in [self.active, *self.cancelled.values()] if a
+            ],
+        }
+
+    def restore(self, record):
+        if not isinstance(record, dict) or record.get("windows") != sorted(
+            self.windows
+        ):
+            return
+        sent, alerts = record.get("sent"), record.get("alerts")
+        if not isinstance(sent, list) or not isinstance(alerts, list):
+            return
+        for pair in sent:
+            if (
+                isinstance(pair, list)
+                and len(pair) == 2
+                and (t := _instant(pair[0]))
+                and isinstance(pair[1], int)
+                and pair[1] in self.windows
+            ):
+                self.sent.add((t, pair[1]))
+        for row in alerts:
+            if not isinstance(row, dict) or not (start := _instant(row.get("start"))):
+                continue
+            uid, rev, state = (
+                row.get("warning_id"),
+                row.get("revision"),
+                row.get("state"),
+            )
+            if (
+                not isinstance(uid, str)
+                or not uid
+                or not isinstance(rev, int)
+                or rev < 1
+            ):
+                continue
+            alert = _Alert(start, uid, rev, state)
+            if state == "cancelled":
+                self.cancelled[start] = alert
+            elif state in ("announced", "uncertain"):
+                self.active = alert
+
+    def expire(self, now):
+        self.sent = {pair for pair in self.sent if pair[0] > now}
+        self.cancelled = {t: a for t, a in self.cancelled.items() if t > now}
+        if self.active and self.active.start <= now:
+            self.active = None
 
     def emit(self, event, data, **payload):
-        if self.warning_id is None:
-            self.warning_id = uuid4().hex
-        self.revision += 1
+        assert self.active
+        self.active.revision += 1
         self.fire(
             event,
             {
-                "warning_id": self.warning_id,
-                "revision": self.revision,
+                "warning_id": self.active.warning_id,
+                "revision": self.active.revision,
                 "noise_direction": self.noise,
                 "source": data.source,
                 "last_update": data.last_update,
@@ -277,25 +404,11 @@ class _Warning:
             },
         )
 
-    def revise(self, data, start, now):
-        old = self.start
-        if old is None:
+    def revise(self, data, start):
+        if not self.active:
             return
-        if old <= now:
-            self.reset()
-            return
-        if self.cancelled:
-            if start == old:
-                self.cancelled = False
-                self.emit(
-                    EVENT_QUIET_RESTORED if self.quiet else EVENT_NOISE_RESTORED,
-                    data,
-                    start=start.isoformat(),
-                    starts_in_minutes=ceil((start - now).total_seconds() / 60),
-                )
-            elif start:
-                self.reset()
-            return
+        old = self.active.start
+        self.active.state = "announced"
         if old == start:
             return
         # A gap or a mixed prediction cannot retract a previous notice.
@@ -308,13 +421,15 @@ class _Warning:
             None,
         )
         if replacement not in DIRECTION_OPTIONS:
+            self.active.state = "uncertain"
             return
         still_expected = (
             (replacement != self.noise) if self.quiet else (replacement == self.noise)
         )
         if still_expected and (not start or start > old):
+            self.active.state = "uncertain"
             return
-        if start:
+        if start and start not in self.cancelled:
             self.emit(
                 EVENT_QUIET_RESCHEDULED if self.quiet else EVENT_NOISE_RESCHEDULED,
                 data,
@@ -322,35 +437,46 @@ class _Warning:
                 new_start=start.isoformat(),
                 shift_minutes=round((start - old).total_seconds() / 60),
             )
-            self.start = start
+            self.active.start = start
         else:
-            self.cancelled = True
+            self.active.state = "cancelled"
+            self.cancelled[old] = self.active
             self.emit(
                 EVENT_QUIET_CANCELLED if self.quiet else EVENT_NOISE_CANCELLED,
                 data,
                 old_start=old.isoformat(),
                 new_start=None,
             )
+            self.active = None
 
     def check(self, data, now, initial):
-        self.sent = {pair for pair in self.sent if pair[0] >= now}
         slot = None
         if self.quiet:
             start = upcoming(data, now, self.noise, quiet=True)
         else:
             slot = next_noise_slot(data, self.noise, now)
             start = slot_start_datetime(slot) if slot else None
-        self.revise(data, start, now)
-        if start is None:
+        self.revise(data, start)
+        if start is None or (self.active and self.active.state == "uncertain"):
             return
         lead = ceil((start - now).total_seconds() / 60)
+        if start in self.cancelled:
+            self.active = self.cancelled.pop(start)
+            self.active.state = "announced"
+            self.emit(
+                EVENT_QUIET_RESTORED if self.quiet else EVENT_NOISE_RESTORED,
+                data,
+                start=start.isoformat(),
+                starts_in_minutes=lead,
+            )
         due = [m for m in self.windows if lead <= m and (start, m) not in self.sent]
         if not due:
             return
         self.sent.update((start, m) for m in due)
         if initial:
             return
-        self.start = start
+        if not self.active:
+            self.active = _Alert(start)
         payload = {
             "start": start.isoformat(),
             "starts_in_minutes": lead,

@@ -176,6 +176,7 @@ const STYLES = `
   .phases b { color:var(--fra-ink);font-weight:550; }
   .days { --amount:6.25em; }
   .days.slim { --amount:24px; }
+  .clock-change {font-size:12px;font-weight:500;margin:8px 0 2px;line-height:1.5;}
   .row .day,.amount,.ticks button { font-size:12px;min-height:36px;font-weight:500; }
   .day,.inset { flex:0 0 var(--fra-day); }
   .day { text-align:left; }
@@ -184,7 +185,9 @@ const STYLES = `
   .row.weekend { background:color-mix(in srgb,var(--fra-ink) 5%,transparent);border-radius:6px; }
   .scale { margin:0; }
   .scale .amount { min-height:20px;padding-right:14px;box-sizing:border-box; }
-  .hours { flex:1;display:grid;grid-template-columns:repeat(4,1fr); }
+  .hours { flex:1;position:relative;height:1.4em; }
+  .hours span { position:absolute;top:0; }
+  .scale:not(:first-child) { margin-top:var(--fra-step,4px); }
   .guides { position:absolute;inset:0;pointer-events:none; }
   .guides i { position:absolute;height:100%;border-left:1px solid var(--fra-paper);opacity:.55; }
   .track .now { height:100%;top:0; }

@@ -9,6 +9,7 @@ try {
   for (const width of [390, 768, 1440]) {
     const page = await browser.newPage({
       viewport: { width, height: 940 },
+      timezoneId: "Europe/Berlin",
       reducedMotion: "reduce",
       hasTouch: width < 800,
     });
@@ -324,6 +325,69 @@ try {
     assert.ok(await card.locator(".row").count());
     await audit();
     await snap("forecast");
+    for (const [month, day, length] of [
+      [2, 29, 23],
+      [9, 25, 25],
+    ]) {
+      await card.evaluate(
+        (c, [month, day]) => {
+          const local = (offset) => new Date(2026, month, day + offset);
+          Date.now = () => +local(-1);
+          const f = c._hass.states["sensor.fra_betriebsrichtung_forecast"];
+          f.attributes.slots = [
+            {
+              start: local(-1).toISOString(),
+              end: local(2).toISOString(),
+              direction: "BR 07",
+            },
+          ];
+          f.attributes.source = "Umwelthaus";
+          c.setConfig({ days: 3, include_current: false, show_footer: false });
+        },
+        [month, day],
+      );
+      assert.equal(await card.locator(".scale").count(), 3);
+      assert.match(
+        await card.locator(".clock-change").innerText(),
+        new RegExp(length + " Stunden"),
+      );
+      for (const row of await card.locator(".row").all()) {
+        const delta = await row.evaluate((el) => {
+          const track = el.querySelector(".track").getBoundingClientRect();
+          const start = new Date(Number(el.querySelector(".day").dataset.day));
+          const duration =
+            (new Date(
+              start.getFullYear(),
+              start.getMonth(),
+              start.getDate() + 1,
+            ) -
+              start) /
+            3600000;
+          const labels =
+            el.previousElementSibling.querySelectorAll(".hours span");
+          return Array.from(el.querySelectorAll(".guides i"), (tick, i) =>
+            Math.max(
+              Math.abs(
+                tick.getBoundingClientRect().left -
+                  track.left -
+                  (track.width * (duration - 24 + 6 * (i + 1))) / duration,
+              ),
+              Math.abs(
+                tick.getBoundingClientRect().left -
+                  labels[i + 1].getBoundingClientRect().left,
+              ),
+            ),
+          );
+        });
+        assert.equal(delta.length, 3);
+        assert(
+          delta.every((px) => px <= 1),
+          JSON.stringify(delta),
+        );
+      }
+      await audit();
+      await snap("dst" + length + "-");
+    }
     assert.deepEqual(errors, []);
     console.log(width, "ok");
     await page.close();

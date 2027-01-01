@@ -7,6 +7,15 @@ dir voraussichtlich lauter oder ruhiger? Die Integration vergleicht die aktuelle
 Betriebsrichtung und die Prognose mit deiner Einstellung für den Wohnort.
 Sie misst keinen Schallpegel.
 
+## Schnellstart
+
+1. [Richte die Integration ein](#einrichtung) und wähle die Richtung, bei der du Fluglärm hörst.
+2. Füge **FRA Betriebsrichtung** zum Dashboard hinzu. Tippe auf einen Tag für die Zeitabschnitte.
+3. Übernimm die [Beispielautomation](Ereignisse.md), wenn eine Meldung bei Änderungen aktualisiert werden soll.
+
+Die Karte zeigt [möglichen Fluglärm](images/transition.png) und kennzeichnet
+die [Zeitumstellung](images/clock.png). Rechts steht die Lärmdauer des Tages.
+
 | Westbetrieb | Ostbetrieb |
 | --- | --- |
 | ![Westbetrieb mit erwartetem Fluglärm ab 14 Uhr](images/days.png) | ![Ostbetrieb mit erwarteter Ruhe ab 14 Uhr](images/east.png) |
@@ -160,11 +169,12 @@ Vorwarnung auslösen. [Alle Attribute](../README.md#entity-attributes)
 
 ## Events
 
-Die [Event-Referenz](Events.md) enthält alle 15 Events, die Felder und eine
+Die [Event-Referenz](Ereignisse.md) enthält alle 15 Events, die Felder und eine
 Beispielautomation zum Aktualisieren einer gemeinsamen Benachrichtigung.
 `warning_id` bleibt während einer Warnung über mehrere Änderungen hinweg
-gleich. `revision` steigt mit jeder Nachricht. Ein Neuladen beginnt ohne
-Wiederholung bereits fälliger Warnungen.
+gleich. `revision` steigt mit jeder Nachricht. Beim Neuladen mit gleichen
+Einstellungen bleiben Kennung und Revision erhalten. Neue Korrekturen
+sind möglich. Bereits erreichte Schwellen werden nicht erneut gemeldet.
 
 - `fra_betriebsrichtung_noise_warning_restored` meldet die Rückkehr eines ausdrücklich abgesagten Lärmbeginns.
 - `fra_betriebsrichtung_quiet_warning_cancelled` hebt eine angekündigte Ruhephase bei eindeutigem Gegenbeleg auf.
