@@ -211,4 +211,9 @@ class FraBinarySensor(
         data = self.coordinator.data
         if data is None:
             return {}
-        return self.entity_description.attrs_fn(data, self._render_config)
+        attrs = self.entity_description.attrs_fn(data, self._render_config)
+        if self.entity_description.key == "aircraft_noise_warning" and (
+            events := getattr(self.coordinator, "events", None)
+        ):
+            return {**attrs, **events.warning_attributes}
+        return attrs

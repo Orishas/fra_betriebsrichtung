@@ -1,5 +1,15 @@
 # Changes since v0.7.4
 
+## 1.0.3
+
+- Restore cancelled noise and quiet starts even after intervening forecasts.
+  Keep warning IDs and revisions across reloads and expose uncertain starts.
+- Preserve corroborated history boundaries after older periods expire.
+- Align dashboard guides and hour labels on 23- and 25-hour days.
+  Distinguish repeated local times in the expanded view.
+- Add a [German event reference](docs/Ereignisse.md), notification template
+  tests with Home Assistant Core and a 90-day simulation.
+
 ## 1.0.2
 
 - Preserve confirmed hours even when a backdated report overlaps only part of a period.

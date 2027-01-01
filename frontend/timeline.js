@@ -269,10 +269,35 @@ class FraTimeline extends HTMLElement {
       day: "numeric",
       month: "long",
     });
-    const clock = (time) =>
-      time === dayEnd && hass.locale?.time_format !== "12"
-        ? "24:00"
-        : formatTime(hass, new Date(time));
+    const hours = (dayEnd - dayStart) / 3600000;
+    const change =
+      hours === 24
+        ? ""
+        : localeText(
+            hass,
+            `Zeitumstellung · Tag mit ${hours} Stunden`,
+            `Clock change · ${hours}-hour day`,
+          );
+    const clock = (time) => {
+      if (time === dayEnd && hass.locale?.time_format !== "12") return "24:00";
+      const date = new Date(time);
+      const label = formatTime(hass, date);
+      if (
+        hours > 24 &&
+        [-1, 1].some(
+          (offset) =>
+            new Date(+date + offset * 3600000).getHours() === date.getHours(),
+        )
+      ) {
+        const zone = new Intl.DateTimeFormat(hass.locale?.language, {
+          timeZoneName: "short",
+        })
+          .formatToParts(date)
+          .find((part) => part.type === "timeZoneName");
+        return label + " " + zone.value;
+      }
+      return label;
+    };
     const list = blocks
       .map(
         ({ start, end, interval }) => `<li>
@@ -289,9 +314,15 @@ class FraTimeline extends HTMLElement {
       ${summary ? `<strong>${summary}</strong>` : ""}
       ${summary && confirmed > 0 ? `<div>${localeText(hass, "Bestätigt", "Confirmed")} · ${formatDuration(confirmed)}</div><div>${localeText(hass, "Aus Prognose", "From forecast")} · ${formatDuration(noise - confirmed)}</div>` : ""}
       ${unknown ? `<div>${localeText(hass, "Offen durch Wechsel oder Datenlücken", "Uncertain due to changes or gaps")} · ${formatDuration(unknown)}</div>` : ""}
-      ${dayEnd - dayStart !== DAY_MS ? `<div>${localeText(hass, "Zeitumstellung", "Clock change")} · ${(dayEnd - dayStart) / 3600000} h</div>` : ""}
+      ${change ? `<div>${change}</div>` : ""}
       </section>`;
-    return { total, detail, date, summary };
+    return {
+      total,
+      detail,
+      date: change ? date + " · " + change : date,
+      summary,
+      change,
+    };
   }
 
   _daysHtml(timeline, now) {
@@ -322,6 +353,7 @@ class FraTimeline extends HTMLElement {
         detail,
         summary,
         date: full,
+        change,
       } = this._dayDetails(segments, start, end);
       const expanded = this._openDay === start;
       const toggle = `data-day="${start}" aria-expanded="${expanded}" aria-controls="day-${start}" aria-label="${label} · ${full}${summary ? " · " + summary : ""}"`;
@@ -333,22 +365,36 @@ class FraTimeline extends HTMLElement {
           : this._config.show_now
             ? `<span class="reference" aria-hidden="true" style="left:${(100 * (reference - start)) / (end - start)}%"></span>`
             : "";
-      const grid = [6, 12, 18]
-        .map((hour) => {
-          const tick = new Date(start);
-          tick.setHours(hour);
-          return `<i style="left:${(100 * (tick - start)) / (end - start)}%"></i>`;
-        })
+      const ticks = [0, 6, 12, 18].map((hour) => {
+        const tick = new Date(start);
+        tick.setHours(hour);
+        return { hour, left: (100 * (tick - start)) / (end - start) };
+      });
+      const grid = ticks
+        .slice(1)
+        .map(({ left }) => `<i style="left:${left}%"></i>`)
         .join("");
+      const changed = end - start !== DAY_MS;
+      if (change)
+        rows.push(`<div class="clock-change">${label} · ${change}</div>`);
+      if (i === 0 || changed || start - midnight(today, i - 1) !== DAY_MS) {
+        const labels = ticks
+          .map(
+            ({ hour, left }) =>
+              `<span style="left:${left}%">${String(hour).padStart(2, "0")}</span>`,
+          )
+          .join("");
+        rows.push(
+          `<div class="scale"><span class="inset"></span><span class="hours">${labels}</span><span class="amount">${totals ? localize(hass, "legendNoise") : ""}</span></div>`,
+        );
+      }
       rows.push(`<div class="row${i === 0 ? " today" : ""}${weekend ? " weekend" : ""}">
         <button class="day" ${toggle}>${label}</button>
         <div class="track">${segments.map((seg) => this._segmentHtml(seg, false)).join("")}<span class="guides">${grid}</span>${marker}</div>
         <button class="amount" ${toggle}>${totals ? total : ""}<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 5l3 3 3-3" stroke="currentColor" fill="none" stroke-width="1.5"/></svg></button>
         </div>${detail}`);
     }
-    return `<div class="days ${totals ? "" : "slim"}"><div class="scale"><span class="inset"></span>
-      <span class="hours">${["00", "06", "12", "18"].map((h) => `<span>${h}</span>`).join("")}</span>
-      <span class="amount">${totals ? localize(hass, "legendNoise") : ""}</span></div>${rows.join("")}</div>`;
+    return `<div class="days ${totals ? "" : "slim"}">${rows.join("")}</div>`;
   }
 
   _compactHtml(timeline, now) {

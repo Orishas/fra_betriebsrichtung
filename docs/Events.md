@@ -1,5 +1,7 @@
 # FRA event reference
 
+[Deutsch](Ereignisse.md)
+
 Listen under **Developer tools → Events**. Each row gives the complete Home
 Assistant event name. Use `trigger.event.data` in an automation. Times in
 `start`, `old_start` and `new_start` use ISO 8601 with an offset. Compare
@@ -44,8 +46,34 @@ into equal-direction samples does not fire this event.
 Every row below includes `warning_id`, `revision`, `source`, `last_update` and
 `noise_direction`. The ID identifies a notification across threshold crossings,
 rescheduling, explicit cancellation and restoration. Revision starts at 1 and
-increments per message. An ID is local to the loaded entry. A restart or reload
-establishes a new baseline without replaying warnings already inside the window.
+increments per message. Home Assistant saves pending IDs, revisions and sent thresholds
+per entry. With unchanged settings a restart preserves them. The first poll
+can revise a saved warning, but skips new threshold notifications already due.
+Changing direction resets both trackers. Changing only extra thresholds resets
+the noise tracker. Removing the integration removes the stored cycles.
+
+The warning binary sensor tracks noise in the primary window. Its attributes
+describe the current advisory, even during noise when the next advisory is
+about quiet. Look for `warning_kind` (noise or quiet), `warning_id`,
+`warning_revision`, `warning_start` and `warning_state`. These attributes
+disappear when no advisory is active.
+
+```mermaid
+stateDiagram-v2
+    [*] --> announced : threshold reached
+    announced --> uncertain : old start unclear
+    uncertain --> announced : confirmed or rescheduled
+    uncertain --> cancelled : contrary evidence
+    announced --> cancelled : contrary evidence
+    cancelled --> announced : original start returns
+    announced --> [*] : start reached
+    uncertain --> [*] : start reached
+    cancelled --> [*] : start reached
+```
+
+A cancelled 14:00 start remains eligible for restoration until 14:00, even
+if an intervening 14:15 forecast is announced and cancelled. A gap at 14:00
+keeps the original notice uncertain. It cannot silently move to 14:15.
 
 | Event | Trigger | Additional fields |
 | --- | --- | --- |
@@ -53,8 +81,8 @@ establishes a new baseline without replaying warnings already inside the window.
 | `fra_betriebsrichtung_quiet_warning` | During noise, an unambiguous quiet phase enters the primary window. | `start`, `current_direction`, `warning_minutes`, `starts_in_minutes` |
 | `fra_betriebsrichtung_noise_rescheduled` | The announced noise start moves. | `old_start`, `new_start`, `shift_minutes` |
 | `fra_betriebsrichtung_quiet_rescheduled` | The announced quiet start moves. | `old_start`, `new_start`, `shift_minutes` |
-| `fra_betriebsrichtung_noise_warning_cancelled` | The old start is now quiet with no later matching start. | `old_start`, `new_start` null |
-| `fra_betriebsrichtung_quiet_warning_cancelled` | The old start now indicates noise with no later quiet start. | `old_start`, `new_start` null |
+| `fra_betriebsrichtung_noise_warning_cancelled` | The old start is contradicted without a replacement or a previously cancelled start takes priority. | `old_start`, `new_start` null |
+| `fra_betriebsrichtung_quiet_warning_cancelled` | The old start is contradicted without a replacement or a previously cancelled start takes priority. | `old_start`, `new_start` null |
 | `fra_betriebsrichtung_noise_warning_restored` | The explicitly cancelled noise start returns before it is due. | `start`, `starts_in_minutes` |
 | `fra_betriebsrichtung_quiet_warning_restored` | The explicitly cancelled quiet start returns before it is due. | `start`, `starts_in_minutes` |
 

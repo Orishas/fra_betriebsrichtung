@@ -114,6 +114,7 @@ async def _exercise_core(config_dir):
         assert warning.is_on is True
         fetch.assert_awaited_once()
         [notice] = await expect("noise_warning")
+        assert warning.extra_state_attributes["warning_id"] == notice["warning_id"]
         assert notice["starts_in_minutes"] == notice["warning_minutes"] == 60
         tick(clock.return_value)
         await coordinator.async_refresh()
@@ -304,3 +305,101 @@ async def _verification(folder):
         data, [Observation(now, future, "BR 25")], future
     ) == (0, 1)
     assert await restored.async_score(data, [], future + timedelta(days=8)) == (0, 0)
+
+
+def test_warning_templates_and_reload(tmp_path):
+    """Render each documented notification branch with emitted HA event data."""
+    asyncio.run(_notifications(str(tmp_path)))
+
+
+async def _notifications(folder):
+    import re
+
+    import yaml
+    from homeassistant.helpers.template import Template
+
+    from custom_components.fra_betriebsrichtung.events import FraEvents, warning_store
+    from custom_components.fra_betriebsrichtung.models import (
+        ForecastSlot,
+        FraBetriebsrichtungData,
+    )
+
+    hass = HomeAssistant(folder)
+    events = FraEvents(hass, "BR 07", 60)
+    await events.async_load(hass, "example")
+    now = datetime(2026, 1, 1, 13, tzinfo=UTC)
+
+    def forecast(minutes):
+        start = now + timedelta(minutes=minutes)
+        return FraBetriebsrichtungData(
+            current_direction="BR 25",
+            forecast_slots=(
+                ForecastSlot(
+                    "",
+                    "",
+                    "BR 25",
+                    start_iso=now.isoformat(),
+                    end_iso=start.isoformat(),
+                ),
+                ForecastSlot(
+                    "",
+                    "",
+                    "BR 07",
+                    start_iso=start.isoformat(),
+                    end_iso=(start + timedelta(hours=1)).isoformat(),
+                ),
+            ),
+        )
+
+    observed = []
+
+    @callback
+    def capture(event):
+        observed.append(event)
+
+    for name in (
+        "noise_warning",
+        "noise_rescheduled",
+        "noise_warning_cancelled",
+        "noise_warning_restored",
+    ):
+        hass.bus.async_listen(f"{DOMAIN}_{name}", capture)
+    for minutes in (45, 55):
+        events.check_warning(forecast(minutes), now)
+    await events.async_flush()
+    other = FraEvents(hass, "BR 07", 60)
+    await other.async_load(hass, "example")
+    assert other.warning_attributes == events.warning_attributes
+    other.update(None, forecast(55), now)
+    other.check_warning(
+        replace(forecast(120), forecast_slots=forecast(120).forecast_slots[:1]), now
+    )
+    other.check_warning(forecast(55), now)
+    await other.async_flush()
+    await hass.async_block_till_done()
+    assert [e.data["revision"] for e in observed] == [1, 2, 3, 4, 5]
+    for name in ("Events", "Ereignisse"):
+        doc = Path(f"docs/{name}.md").read_text()
+        cfg = yaml.safe_load(re.search(r"```yaml\n(.*?)```", doc, re.DOTALL)[1])
+        assert {t["event_type"] for t in cfg["triggers"]} == {
+            e.event_type for e in observed
+        }
+        variables, branch = cfg["actions"]
+        for event in observed:
+            context = {"trigger": {"event": event}}
+
+            def render(value, context=context):
+                return Template(value, hass).async_render(context)
+
+            context["notice"] = render(variables["variables"]["notice"])
+            cancel = render(branch["if"][0]["value_template"])
+            assert cancel == event.event_type.endswith("_cancelled")
+            payload = branch["then" if cancel else "else"][0]["data"]
+            assert (
+                render(payload["notification_id"])
+                == "fra_" + observed[0].data["warning_id"]
+            )
+            if not cancel:
+                assert str(event.data["revision"]) in render(payload["message"])
+    await fra.async_remove_entry(hass, SimpleNamespace(entry_id="example"))
+    assert await warning_store(hass, "example").async_load() is None

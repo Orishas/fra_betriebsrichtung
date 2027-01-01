@@ -1,0 +1,125 @@
+# Ereignisse für FRA Betriebsrichtung
+
+[English](Events.md) · [Zur Anleitung](Deutsch.md)
+
+Öffne **Entwicklerwerkzeuge → Ereignisse** und abonniere einen Namen aus der
+Tabelle. In Automationen findest du die Daten unter `trigger.event.data`.
+Zeitpunkte enthalten den UTC-Versatz. Vergleiche bei der Zeitumstellung die
+Zeitpunkte einschließlich Versatz. `last_update` ist der Anzeigetext der
+Quelle und kann fehlen.
+
+## Beobachtungen und Datenquellen
+
+| Ereignis | Auslöser | Felder |
+| --- | --- | --- |
+| `fra_betriebsrichtung_direction_changed` | Die bestätigte Richtung wechselt. | Richtungsfelder |
+| `fra_betriebsrichtung_noise_started` | Die neue Richtung entspricht deiner Lärmrichtung. | Richtungsfelder mit `noise_active` wahr |
+| `fra_betriebsrichtung_noise_ended` | Die neue Richtung entspricht der anderen Richtung. | Richtungsfelder mit `noise_active` falsch |
+| `fra_betriebsrichtung_source_changed` | Die verwendete Quelle oder Kombination ändert sich. | `old_source`, `new_source`, `fallback_used`, `last_update` |
+| `fra_betriebsrichtung_data_unavailable` | Erster vollständiger Ausfall nach erfolgreichem Abruf. | Keine |
+| `fra_betriebsrichtung_data_restored` | Erster nutzbarer Abruf danach. Eine Prognose genügt. | `source` |
+
+Die Richtungsfelder sind `old_direction`, `new_direction`, `noise_direction`,
+`noise_active`, `source`, `last_update` und `next_slot` (gegebenenfalls null).
+Ein Wechsel löst zwei Ereignisse aus. Wähle für eine einzelne Nachricht
+entweder den Richtungswechsel oder das passende Lärmereignis.
+
+## Prognose
+
+`fra_betriebsrichtung_forecast_changed` meldet Änderungen der verbleibenden
+Prognose. Ein neuer Veröffentlichungszeitpunkt, abgelaufene Intervalle oder
+eine Unterteilung derselben Phase lösen das Ereignis allein nicht aus.
+
+- `old_slots`, `new_slots` enthalten die [Originalintervalle](../README.md#entity-attributes).
+  Dazu kommen `old_summary_direction`, `new_summary_direction`, `source` und `last_update`.
+- `change_type` unterscheidet `added`, `removed`, `timing`, `direction` und `summary`.
+  Bei Textänderungen ist `first_changed_slot` null. Bei Lücken können
+  `previous_direction` oder `new_direction` null sein.
+- `affects_next_noise` zeigt, ob die nächste Lärmphase oder das Ende der
+  laufenden betroffen ist. Sind beide Startzeiten bekannt, kommen `old_start`,
+  `new_start` und `shift_minutes` hinzu. Positive Werte bedeuten später.
+
+## Warnungen
+
+Jede Nachricht enthält `warning_id`, `revision`, `noise_direction`, `source`
+und `last_update`. Die erste Revision ist 1. Jede weitere Nachricht derselben
+Warnung erhöht sie um eins.
+
+| Ereignis | Auslöser | Zusätzliche Felder |
+| --- | --- | --- |
+| `fra_betriebsrichtung_noise_warning` | Während der Ruhe rückt möglicher Lärm ins Warnfenster. Auch Mischbetrieb zählt. | `start`, `current_direction`, `warning_minutes`, `starts_in_minutes`, `next_slot` |
+| `fra_betriebsrichtung_quiet_warning` | Bei Lärm rückt eindeutige Ruhe ins Hauptwarnfenster. | `start`, `current_direction`, `warning_minutes`, `starts_in_minutes` |
+| `fra_betriebsrichtung_noise_rescheduled` | Der Lärmbeginn verschiebt sich. | `old_start`, `new_start`, `shift_minutes` |
+| `fra_betriebsrichtung_quiet_rescheduled` | Der Ruhebeginn verschiebt sich. | `old_start`, `new_start`, `shift_minutes` |
+| `fra_betriebsrichtung_noise_warning_cancelled` | Der Lärmbeginn entfällt oder eine frühere Warnung übernimmt. | `old_start`, `new_start` null |
+| `fra_betriebsrichtung_quiet_warning_cancelled` | Der Ruhebeginn entfällt oder eine frühere Warnung übernimmt. | `old_start`, `new_start` null |
+| `fra_betriebsrichtung_noise_warning_restored` | Der abgesagte Lärmbeginn kehrt rechtzeitig zurück. | `start`, `starts_in_minutes` |
+| `fra_betriebsrichtung_quiet_warning_restored` | Der abgesagte Ruhebeginn kehrt rechtzeitig zurück. | `start`, `starts_in_minutes` |
+
+```mermaid
+stateDiagram-v2
+    [*] --> announced : Warnschwelle erreicht
+    announced --> uncertain : bisheriger Beginn unklar
+    uncertain --> announced : bestätigt oder verschoben
+    uncertain --> cancelled : eindeutiger Gegenbeleg
+    announced --> cancelled : eindeutiger Gegenbeleg
+    cancelled --> announced : ursprünglicher Beginn kehrt zurück
+    announced --> [*] : Beginn erreicht
+    uncertain --> [*] : Beginn erreicht
+    cancelled --> [*] : Beginn erreicht
+```
+
+Eine Absage für 14 Uhr bleibt bis 14 Uhr gespeichert, auch wenn zwischenzeitlich
+14:15 Uhr angekündigt und wieder abgesagt wird. Eine Lücke um 14 Uhr lässt
+die Warnung offen. Ohne bestätigte Richtung gibt es keine neue Warnung.
+Jede Kombination aus Beginn und Vorlauf löst höchstens eine Warnung aus.
+
+Der Warnsensor zeigt möglichen Lärm im Hauptwarnfenster an. Seine Attribute
+`warning_kind` (noise oder quiet), `warning_id`, `warning_revision`,
+`warning_start` und `warning_state` beschreiben die aktive Warnung.
+Bei ausgeschaltetem Sensor kann daher eine Ruheankündigung vorliegen.
+
+Bei unveränderten Einstellungen bleiben IDs, Revisionen und gemeldete
+Schwellen nach einem Neustart erhalten. Der erste Abruf kann eine gespeicherte
+Warnung korrigieren. Bereits fällige Schwellen werden nicht nachgemeldet.
+Eine neue Lärmrichtung oder Hauptwarnzeit setzt beide Warnarten zurück.
+Zusätzliche Vorlaufzeiten betreffen nur Lärm. Das Entfernen der Integration
+löscht die gespeicherten Warnungen.
+
+## Eine Benachrichtigung je Warnung
+
+Die Automation aktualisiert die Meldung bei einer Verschiebung, entfernt sie
+bei Absage und zeigt sie bei Rückkehr unter derselben ID wieder an.
+
+```yaml
+alias: "FRA – Lärmwarnung verfolgen"
+mode: queued
+triggers:
+  - trigger: event
+    event_type: fra_betriebsrichtung_noise_warning
+  - trigger: event
+    event_type: fra_betriebsrichtung_noise_rescheduled
+  - trigger: event
+    event_type: fra_betriebsrichtung_noise_warning_cancelled
+  - trigger: event
+    event_type: fra_betriebsrichtung_noise_warning_restored
+actions:
+  - variables:
+      notice: "fra_{{ trigger.event.data.warning_id }}"
+  - if:
+      - condition: template
+        value_template: "{{ trigger.event.event_type.endswith('_cancelled') }}"
+    then:
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: "{{ notice }}"
+    else:
+      - action: persistent_notification.create
+        data:
+          notification_id: "{{ notice }}"
+          title: "FRA"
+          message: >-
+            Fluglärm möglich ab
+            {{ as_local(as_datetime(trigger.event.data.new_start | default(trigger.event.data.start))).strftime('%d.%m. %H:%M') }}
+            (Revision {{ trigger.event.data.revision }}).
+```

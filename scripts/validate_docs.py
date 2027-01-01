@@ -16,12 +16,17 @@ from custom_components.fra_betriebsrichtung import const
 async def main():
     with tempfile.TemporaryDirectory() as folder:
         HomeAssistant(folder)
-        docs = [Path("README.md"), Path("docs/Deutsch.md"), Path("docs/Events.md")]
+        docs = [
+            Path("README.md"),
+            Path("docs/Deutsch.md"),
+            Path("docs/Events.md"),
+            Path("docs/Ereignisse.md"),
+        ]
         events = {getattr(const, k) for k in dir(const) if k.startswith("EVENT_")}
         for doc in docs:
             s = doc.read_text()
             assert events <= set(re.findall(r"fra_betriebsrichtung_\w+", s)), doc
-            if doc.name != "Events.md":
+            if doc.name not in ("Events.md", "Ereignisse.md"):
                 labels = json.loads(
                     Path(
                         "custom_components/fra_betriebsrichtung/translations/en.json"

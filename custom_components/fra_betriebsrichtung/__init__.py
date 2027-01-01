@@ -23,6 +23,7 @@ from .entity import (
     display_forecast_slot,
     next_noise_slot,
 )
+from .events import warning_store
 from .frontend import async_register_card
 from .history import DirectionHistory
 from .models import FraBetriebsrichtungData
@@ -69,6 +70,7 @@ async def async_setup_entry(
         entry,
         async_get_clientsession(hass),
     )
+    await coordinator.events.async_load(hass, entry.entry_id)
     await coordinator.history.async_load()
     await coordinator.verification.async_load()
     # Keep async_refresh here so entities are created as unavailable when
@@ -98,13 +100,17 @@ async def async_unload_entry(
     entry: FraBetriebsrichtungConfigEntry,
 ) -> bool:
     """Unload a config entry."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        return False
+    await entry.runtime_data.coordinator.events.async_flush()
+    return True
 
 
 async def async_remove_entry(
     hass: HomeAssistant, entry: FraBetriebsrichtungConfigEntry
 ) -> None:
     """Remove local observations when the config entry is deleted."""
+    await warning_store(hass, entry.entry_id).async_remove()
     await DirectionHistory(hass, entry.entry_id).store.async_remove()
     await ForecastVerification(hass, entry.entry_id).store.async_remove()
 

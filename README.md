@@ -15,6 +15,15 @@ choice to estimate noise exposure. It does not measure sound levels.
 **Requirements** — Home Assistant Core 2026.4.0 or later and internet access.
 The integration supports one configuration entry. No account or API key is required.
 
+## Quick start
+
+1. [Install the integration](#installation) and choose the direction you hear at home.
+2. Add **FRA Betriebsrichtung** to a dashboard. Open a day to inspect its intervals.
+3. For an alert that follows changes, copy the [notification example](docs/Events.md).
+
+See how the card distinguishes [possible noise](docs/images/transition.png)
+and labels a [25-hour day](docs/images/clock.png). The right column totals noise time.
+
 | Westbound · light theme | Eastbound · dark theme |
 | --- | --- |
 | ![BR 25 with the next noise period and daily totals](docs/images/days.png) | ![BR 07 with the next quiet period and daily totals](docs/images/east.png) |
@@ -294,8 +303,9 @@ Here is one example of a `slots` value.
 
 The [complete event reference](docs/Events.md) lists all 15 triggers, payloads
 and an example automation for updating one notification in place.
-Warning events carry a stable `warning_id` and an increasing `revision` within
-a loaded entry. A gap does not cancel a warning.
+Warning events carry a stable `warning_id` and an increasing `revision` across
+reloads with the same settings. A gap can make a warning uncertain. The warning
+sensor exposes the active ID, revision, kind, start and state.
 
 - `fra_betriebsrichtung_noise_warning_restored` reactivates a cancelled noise start.
 - `fra_betriebsrichtung_quiet_warning_cancelled` withdraws a quiet start on explicit contrary evidence.
@@ -320,7 +330,7 @@ The source timestamp and next slot can be null.
 ```
 
 The first successful update after setup or reload establishes a baseline.
-No events are replayed. A forecast without a current reading leaves the
+Saved warnings can receive new revisions. Earlier events are never replayed. A forecast without a current reading leaves the
 current direction unavailable. The integration remembers the last confirmed
 direction in memory and compares it with the next confirmed reading, even
 after a fallback-only period or failed polls. It cannot reconstruct unobserved

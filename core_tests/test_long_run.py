@@ -3,12 +3,14 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
+from types import SimpleNamespace
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
 from custom_components.fra_betriebsrichtung.config_flow import _options_schema
 from custom_components.fra_betriebsrichtung.const import DOMAIN
+from custom_components.fra_betriebsrichtung.events import FraEvents
 from custom_components.fra_betriebsrichtung.history import RETENTION, DirectionHistory
 from custom_components.fra_betriebsrichtung.models import (
     ForecastSlot,
@@ -17,7 +19,7 @@ from custom_components.fra_betriebsrichtung.models import (
 from custom_components.fra_betriebsrichtung.verification import ForecastVerification
 
 
-def test_four_weeks(tmp_path):
+def test_ninety_days(tmp_path):
     """Cover migration, a fall clock change, outages and weekly reloads."""
     asyncio.run(_exercise(str(tmp_path)))
 
@@ -47,7 +49,12 @@ async def _exercise(folder):
         "15",
     ]
     history = None
-    for index in range(28 * 48):
+    notices = []
+    bus = SimpleNamespace(
+        async_fire=lambda name, data: notices.append((name, data["start"]))
+    )
+    events = FraEvents(SimpleNamespace(bus=bus), "BR 07", 60)
+    for index in range(90 * 48):
         now = zero + index * step
         if index % (7 * 48) == 0:
             previous = history.periods if history else None
@@ -76,6 +83,32 @@ async def _exercise(folder):
                 ),
             ),
         )
+        change = start + 12 * step
+        prediction = FraBetriebsrichtungData(
+            current_direction=direction,
+            forecast_slots=(
+                ForecastSlot(
+                    "",
+                    "",
+                    direction,
+                    start_iso=start.isoformat(),
+                    end_iso=change.isoformat(),
+                ),
+                ForecastSlot(
+                    "",
+                    "",
+                    "BR 25" if direction == "BR 07" else "BR 07",
+                    start_iso=change.isoformat(),
+                    end_iso=(change + 12 * step).isoformat(),
+                ),
+            ),
+        )
+        events.check_warning(prediction, now)
+        if index % (7 * 48) == 10:
+            snapshot = events.snapshot()
+            events = FraEvents(SimpleNamespace(bus=bus), "BR 07", 60)
+            events.restore(snapshot)
+        events.check_warning(prediction, now)
         periods = await history.async_record(data, now)
         hits, total = await score.async_score(data, periods, now)
         assert 0 <= hits <= total <= 168
@@ -86,3 +119,4 @@ async def _exercise(folder):
                 b.start - a.end > timedelta(days=1) for a, b in pairwise(periods)
             )
     assert 0 < hits < total
+    assert len(notices) == len(set(notices)) > 340

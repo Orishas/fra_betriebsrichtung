@@ -1,11 +1,11 @@
 # Upgrading and validating FRA Betriebsrichtung
 
-## Upgrade from v0.7.4, v1.0.0 or v1.0.1
+## Upgrade from v0.7.4, v1.0.0, v1.0.1 or v1.0.2
 
 1. Back up the Home Assistant configuration and local storage. Record the current
    entity IDs, direction option, warning window and any custom card settings.
 2. Update the whole integration including `www`. Keep the existing entry.
-   Removing it deletes its observations and forecast samples. Restart Home
+   Removing it deletes its observations, warnings and forecast samples. Restart Home
    Assistant and refresh the browser cache.
 3. Compare the original entity IDs and options. The version-1 list of observed
    periods remains readable. No additional warning thresholds are enabled by
@@ -20,7 +20,10 @@
 The coordinator polls the primary page, supplements missing forecast data
 when possible and publishes a snapshot. A local timer checks warning windows
 between polls. A forecast alone cannot confirm a direction. The event tracker
-keeps its baseline and warning state in memory. Reloading starts a new baseline.
+keeps its observation baseline in memory. A third per-entry store saves
+warning IDs, thresholds and revisions across reloads. A protected start in
+the history list retains a corroborated boundary while the source repeats
+a disputed timestamp. It is excluded from observed periods.
 
 Direction history and hourly prediction samples use separate per-entry Home
 Assistant stores. Calculations compare instants in UTC. Daily metrics use
@@ -51,8 +54,9 @@ frontend modules with `node scripts/build_card.mjs`. Run
 
 ## Ongoing field validation
 
-The four-week simulation exercises the old history format, options, intermittent
-data, a 50-hour gap, weekly store reloads and the autumn clock change.
+The 90-day simulation exercises the old history format, options, intermittent
+data, a 50-hour gap, weekly store reloads, duplicate warning checks and the autumn clock change.
+Core tests render both event guide templates using real event payloads.
 It cannot establish live forecast accuracy or prove delivery of automations.
 
 - Observe a test installation for four weeks. Log Core version, date, confirmed
