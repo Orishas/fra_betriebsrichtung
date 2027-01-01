@@ -308,12 +308,13 @@ async def _verification(folder):
     assert await restored.async_score(data, [], future + timedelta(days=8)) == (0, 0)
 
 
-def test_warning_templates_and_reload(tmp_path):
+@pytest.mark.parametrize("quiet", [False, True])
+def test_warning_templates_and_reload(tmp_path, quiet):
     """Render each documented notification branch with emitted HA event data."""
-    asyncio.run(_notifications(str(tmp_path)))
+    asyncio.run(_notifications(str(tmp_path), quiet))
 
 
-async def _notifications(folder):
+async def _notifications(folder, quiet):
     import re
 
     import yaml
@@ -326,7 +327,8 @@ async def _notifications(folder):
     )
 
     hass = HomeAssistant(folder)
-    events = FraEvents(hass, "BR 07", 60)
+    noise = "BR 25" if quiet else "BR 07"
+    events = FraEvents(hass, noise, 60)
     await events.async_load(hass, "example")
     now = datetime(2026, 1, 1, 13, tzinfo=UTC)
 
@@ -364,24 +366,34 @@ async def _notifications(folder):
         "noise_warning_cancelled",
         "noise_warning_restored",
     ):
+        if quiet:
+            name = name.replace("noise", "quiet")
         hass.bus.async_listen(f"{DOMAIN}_{name}", capture)
     for minutes in (45, 55):
         events.check_warning(forecast(minutes), now)
     await events.async_flush()
-    other = FraEvents(hass, "BR 07", 60)
+    other = FraEvents(hass, noise, 60)
     await other.async_load(hass, "example")
     assert other.warning_attributes == events.warning_attributes
     other.update(None, forecast(55), now)
     other.check_warning(
         replace(forecast(120), forecast_slots=forecast(120).forecast_slots[:1]), now
     )
-    other.check_warning(forecast(55), now)
+    await other.async_flush()
+    other = FraEvents(hass, noise, 60)
+    await other.async_load(hass, "example")
+    other.update(None, forecast(45), now)
+    other.check_warning(forecast(45), now)
     await other.async_flush()
     await hass.async_block_till_done()
     assert [e.data["revision"] for e in observed] == [1, 2, 3, 4, 5]
+    assert observed[-1].event_type.endswith("_warning_restored")
+    assert observed[-1].data["start"] == observed[0].data["start"]
     for name in ("Events", "Ereignisse"):
         doc = Path(f"docs/{name}.md").read_text()
-        cfg = yaml.safe_load(re.search(r"```yaml\n(.*?)```", doc, re.DOTALL)[1])
+        cfg = yaml.safe_load(
+            re.findall(r"```yaml\n(.*?)```", doc, re.DOTALL)[int(quiet)]
+        )
         assert {t["event_type"] for t in cfg["triggers"]} == {
             e.event_type for e in observed
         }

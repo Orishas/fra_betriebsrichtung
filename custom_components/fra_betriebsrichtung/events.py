@@ -234,6 +234,20 @@ class FraEvents:
                 return attrs
         return {}
 
+    @property
+    def warning_diagnostics(self) -> dict | None:
+        """Expose current status without notification IDs or stored schedules."""
+        for tracker in (self._noise_alert, self._quiet_alert):
+            if alert := tracker.active:
+                attrs = self.warning_attributes
+                attrs.pop("warning_id")
+                attrs["previous_start_count"] = len(alert.previous_starts)
+                attrs["sent_thresholds"] = sorted(
+                    m for t, m in tracker.sent if t == alert.start
+                )
+                return attrs
+        return None
+
     def failed(self) -> None:
         """Notify once per complete outage after at least one successful poll."""
         if not self._failed:
@@ -339,8 +353,20 @@ class _Alert:
     revision: int = 0
     state: WarningState = WarningState.ANNOUNCED
 
+    previous_starts: set[datetime] = field(default_factory=set)
+
+    def move(self, start: datetime) -> None:
+        """Retain every distinct start belonging to this warning ID."""
+        self.previous_starts.add(self.start)
+        self.previous_starts.discard(start)
+        self.start = start
+
     def snapshot(self):
-        return {**vars(self), "start": self.start.isoformat()}
+        return {
+            **vars(self),
+            "start": self.start.isoformat(),
+            "previous_starts": [t.isoformat() for t in sorted(self.previous_starts)],
+        }
 
 
 class _Warning:
@@ -353,7 +379,7 @@ class _Warning:
         self.quiet = quiet
         self.sent: set[tuple[datetime, int]] = set()
         self.active: _Alert | None = None
-        self.cancelled: dict[datetime, _Alert] = {}
+        self.cancelled: dict[str, _Alert] = {}
 
     def snapshot(self):
         return {
@@ -401,8 +427,13 @@ class _Warning:
             except ValueError:
                 continue
             alert = _Alert(start, uid, rev, state)
+            previous = row.get("previous_starts", [])
+            if isinstance(previous, list):
+                alert.previous_starts = {
+                    t for raw in previous if (t := _instant(raw)) and t != start
+                }
             if state == WarningState.CANCELLED:
-                self.cancelled[start] = alert
+                self.cancelled[uid] = alert
             else:
                 self.active = alert
 
@@ -410,7 +441,11 @@ class _Warning:
         # Both slot selectors include the exact start (zero-minute windows).
         # Keep threshold receipts for that same inclusive boundary.
         self.sent = {pair for pair in self.sent if pair[0] >= now}
-        self.cancelled = {t: a for t, a in self.cancelled.items() if t > now}
+        self.cancelled = {
+            uid: a
+            for uid, a in self.cancelled.items()
+            if a.start > now or any(t > now for t in a.previous_starts)
+        }
         if self.active and self.active.start < now:
             self.active = None
 
@@ -429,7 +464,7 @@ class _Warning:
             },
         )
 
-    def revise(self, data, start):
+    def revise(self, data, start, returning):
         if not self.active:
             return
         old = self.active.start
@@ -454,7 +489,7 @@ class _Warning:
         if still_expected and (not start or start > old):
             self.active.state = WarningState.UNCERTAIN
             return
-        if start and start not in self.cancelled:
+        if start and not returning:
             self.emit(
                 EVENT_QUIET_RESCHEDULED if self.quiet else EVENT_NOISE_RESCHEDULED,
                 data,
@@ -462,10 +497,10 @@ class _Warning:
                 new_start=start.isoformat(),
                 shift_minutes=round((start - old).total_seconds() / 60),
             )
-            self.active.start = start
+            self.active.move(start)
         else:
             self.active.state = WarningState.CANCELLED
-            self.cancelled[old] = self.active
+            self.cancelled[self.active.warning_id] = self.active
             self.emit(
                 EVENT_QUIET_CANCELLED if self.quiet else EVENT_NOISE_CANCELLED,
                 data,
@@ -481,14 +516,27 @@ class _Warning:
         else:
             slot = next_noise_slot(data, self.noise, now)
             start = slot_start_datetime(slot) if slot else None
-        self.revise(data, start)
+        # A cancellation covers the entire warning, including earlier
+        # announced starts that already consumed their threshold receipts.
+        returning = next(
+            (
+                a
+                for a in self.cancelled.values()
+                if start
+                and start > now
+                and (start == a.start or start in a.previous_starts)
+            ),
+            None,
+        )
+        self.revise(data, start, returning)
         if start is None or (
             self.active and self.active.state == WarningState.UNCERTAIN
         ):
             return
         lead = ceil((start - now).total_seconds() / 60)
-        if start in self.cancelled:
-            self.active = self.cancelled.pop(start)
+        if returning:
+            self.active = self.cancelled.pop(returning.warning_id)
+            self.active.move(start)
             self.active.state = WarningState.ANNOUNCED
             self.emit(
                 EVENT_QUIET_RESTORED if self.quiet else EVENT_NOISE_RESTORED,

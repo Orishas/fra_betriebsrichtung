@@ -172,8 +172,8 @@ Vorwarnung auslösen. [Alle Attribute](../README.md#entity-attributes)
 
 ## Events
 
-Die [Event-Referenz](Ereignisse.md) enthält alle 15 Events, die Felder und eine
-Beispielautomation zum Aktualisieren einer gemeinsamen Benachrichtigung.
+Die [Event-Referenz](Ereignisse.md) enthält alle 15 Events, die Felder und
+Beispielautomationen für Lärm- und Ruheankündigungen.
 `warning_id` bleibt während einer Warnung über mehrere Änderungen hinweg
 gleich. `revision` steigt mit jeder Nachricht. Beim Neuladen mit gleichen
 Einstellungen bleiben Kennung und Revision erhalten. Neue Korrekturen
@@ -367,6 +367,8 @@ unter `data.errors` in der Diagnose.
 | Vorwarnung fehlt | Prüfe Vorwarnzeit, aktuellen Betrieb und nächsten Beginn. Bei bereits aktivem Fluglärm gibt es keine Vorwarnung. |
 | Alle Entitäten sind nicht verfügbar | Starte `fra_betriebsrichtung.refresh` unter **Entwicklerwerkzeuge → Aktionen** und prüfe Protokoll und Integrationsdiagnose. |
 
-Die Diagnose enthält unter `data` unter anderem `last_success`, `fallback_used`
+Unter `active_warning` zeigt die Diagnose den aktuellen Warnungszustand,
+die Revision und bereits berücksichtigte Schwellen. Die [Ereignisreferenz](Ereignisse.md)
+erklärt die Felder. Die Diagnose enthält unter `data` unter anderem `last_success`, `fallback_used`
 und `errors` der letzten erfolgreichen Aktualisierung. Wenn noch kein Abruf
 gelungen ist, kann `data` leer sein.

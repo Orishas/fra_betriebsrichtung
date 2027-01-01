@@ -137,6 +137,7 @@ const STYLES = `
     transform: translate(-50%, -100%);
     visibility: hidden;
   }
+  .tooltip.inline[data-hint]::after { display:block;content:attr(data-hint);font-size:12px;margin-top:4px;color:var(--fra-muted); }
   .tooltip.visible { visibility: visible; }
   .tooltip.inline { position:static;transform:none !important;margin:4px 0;max-width:100%;box-sizing:border-box;box-shadow:none; }
   @container (max-width: 325px) {

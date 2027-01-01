@@ -1,5 +1,17 @@
 # Changes since v0.7.4
 
+## 1.0.5
+
+- Restore an explicitly cancelled warning when any of its previously announced
+  future starts returns. Keep its ID and revision across reloads.
+- Protect observed history through multiple corrections to the same phase.
+- Preserve keyboard focus, selected interval and tooltip when a timeline row
+  switches between grouped navigation and individual buttons.
+- Add active warning diagnostics without notification IDs, document each
+  state and distinguish rescheduling events from revision numbers.
+- Add quiet-period automations in both guides and test combined warning
+  sequences, reloads and keyboard navigation.
+
 ## 1.0.4
 
 - Prevent duplicate noise and quiet warnings at the exact forecast start,

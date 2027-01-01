@@ -214,21 +214,22 @@ class FraBetriebsrichtungCard extends FraViews {
     this._signature = signature;
     const scrollLeft =
       this.shadowRoot.querySelector(".compact-scroll")?.scrollLeft || 0;
-    const selected = this.shadowRoot.querySelector(
-      ".track:focus .selected, .track.bar .selected",
-    )?.dataset;
     const focused = this.shadowRoot.activeElement;
+    const day = focused?.matches(".seg, [data-track]")
+      ? focused.closest(".row")?.querySelector(".day").dataset.day
+      : null;
+    const selected = focused?.matches(".seg")
+      ? focused.dataset
+      : this.shadowRoot.querySelector(
+          ".track:focus .selected, .track.bar .selected",
+        )?.dataset;
     const focusTarget = focused?.matches("summary")
       ? ".week summary"
-      : focused?.dataset.track
-        ? `[data-track="${focused.dataset.track}"]`
-        : focused?.dataset.day
-          ? `${focused.classList.contains("day") ? ".day" : focused.classList.contains("amount") ? ".amount" : "button"}[data-day="${focused.dataset.day}"]`
-          : focused?.matches(".seg")
-            ? `button.seg[data-start="${focused.dataset.start}"]`
-            : [".track.bar", ".name", ".hero"].find((selector) =>
-                focused?.matches(selector),
-              );
+      : focused?.dataset.day
+        ? `${focused.classList.contains("day") ? ".day" : focused.classList.contains("amount") ? ".amount" : "button"}[data-day="${focused.dataset.day}"]`
+        : [".track.bar", ".name", ".hero"].find((selector) =>
+            focused?.matches(selector),
+          );
     this.shadowRoot.innerHTML = `
       <style>${STYLES}</style>
       <ha-card class="${update ? "updated" : ""}">
@@ -253,8 +254,12 @@ class FraBetriebsrichtungCard extends FraViews {
     this._attachHandlers(resolved);
     const scroller = this.shadowRoot.querySelector(".compact-scroll");
     if (scroller) scroller.scrollLeft = scrollLeft;
-    const activeTrack = focused?.dataset.track
-      ? this.shadowRoot.querySelector(focusTarget)
+    // A row can switch between a single tab stop and individual buttons
+    // as the minute marker moves. Restore by local day and interval.
+    const dayButton =
+      day && this.shadowRoot.querySelector(`.day[data-day="${day}"]`);
+    const activeTrack = day
+      ? dayButton?.parentElement.querySelector(".track")
       : scroller;
     if (activeTrack && selected) {
       const segments = [...activeTrack.querySelectorAll(".seg")];
@@ -275,6 +280,19 @@ class FraBetriebsrichtungCard extends FraViews {
             +dataset.start <= midpoint &&
             midpoint < +dataset.end,
         );
+      if (day) {
+        const target =
+          retained ??
+          segments.find(
+            ({ dataset }) =>
+              +dataset.start <= midpoint && midpoint < +dataset.end,
+          );
+        if (activeTrack.hasAttribute("data-track")) {
+          target?.classList.add("selected");
+          activeTrack.focus({ preventScroll: true });
+        } else (target ?? dayButton).focus({ preventScroll: true });
+        return;
+      }
       retained?.classList.add("selected");
     }
     if (focusTarget)
@@ -326,6 +344,13 @@ class FraBetriebsrichtungCard extends FraViews {
       // Keep time labels and the header visible during keyboard exploration.
       const inline = row && row.querySelector(":focus-visible");
       tooltip.classList.toggle("inline", Boolean(inline));
+      if (inline?.hasAttribute("data-track") && !this._arrowsUsed)
+        tooltip.dataset.hint = localeText(
+          this._hass,
+          "Mit ← und → Zeiträume wechseln",
+          "Use ← and → to explore periods",
+        );
+      else delete tooltip.dataset.hint;
       if (inline) {
         if (row.nextElementSibling !== tooltip) row.after(tooltip);
         tooltip.classList.add("visible");
@@ -353,6 +378,14 @@ class FraBetriebsrichtungCard extends FraViews {
       }
     };
 
+    const endHover = () => {
+      if (!tooltip?.classList.contains("visible")) return;
+      const target = root.querySelector(
+        ".seg:focus-visible, .track:focus-visible .selected",
+      );
+      if (target) showTooltip({ target });
+      else hideTooltip();
+    };
     const scrollArea = root.querySelector(".compact-scroll");
     scrollArea?.addEventListener("scroll", () => {
       if (!tooltip?.classList.contains("visible")) return;
@@ -369,7 +402,7 @@ class FraBetriebsrichtungCard extends FraViews {
       if (event.key === "Escape") hideTooltip();
     });
     tooltip?.addEventListener("pointerleave", (event) => {
-      if (!event.relatedTarget?.closest?.(".seg")) hideTooltip();
+      if (!event.relatedTarget?.closest?.(".seg")) endHover();
     });
     root.querySelectorAll(".track:not(.week-row .track)").forEach((track) => {
       const compact = track.matches(".bar, [data-track]");
@@ -399,6 +432,7 @@ class FraBetriebsrichtungCard extends FraViews {
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
         event.preventDefault();
         const buttons = [...track.querySelectorAll(".seg")];
+        this._arrowsUsed = true;
         const delta = event.key === "ArrowLeft" ? -1 : 1;
         if (compact) {
           const items = buttons;
@@ -409,7 +443,15 @@ class FraBetriebsrichtungCard extends FraViews {
         } else buttons[buttons.indexOf(event.target) + delta]?.focus();
       });
       const point = (event) => {
-        if (compact) choose(event.target.closest(".seg"));
+        if (
+          compact &&
+          !(
+            event.type === "pointermove" &&
+            event.pointerType === "mouse" &&
+            track.matches(":focus-visible")
+          )
+        )
+          choose(event.target.closest(".seg"));
         else showTooltip(event);
       };
       // Replacing the DOM can fire pointerover under a stationary mouse.
@@ -417,7 +459,7 @@ class FraBetriebsrichtungCard extends FraViews {
       if (!compact) track.addEventListener("pointerover", point);
       track.addEventListener("pointerleave", (event) => {
         if (event.pointerType === "mouse" && event.relatedTarget !== tooltip)
-          hideTooltip();
+          endHover();
       });
       track.addEventListener("click", point);
       track.addEventListener("pointermove", (event) => {

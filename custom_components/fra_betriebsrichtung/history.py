@@ -134,7 +134,18 @@ class DirectionHistory:
                 ),
             )
         if not self.contradicts_history(data):
-            if start and direction:
+            # A later timestamp within the same observed period can itself
+            # be corrected again. Only release the floor for a new phase.
+            if (
+                start
+                and direction
+                and self._anchor
+                and (
+                    direction != self._anchor[0]
+                    or not self.periods
+                    or start > self.periods[-1].end
+                )
+            ):
                 self._anchor = None
             self._pending = None
             return data
