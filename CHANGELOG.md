@@ -1,5 +1,15 @@
 # Changes since v0.7.4
 
+## 1.0.7
+
+- Keep an unconfirmed early start separate from a later independent phase.
+  Cancel on explicit contrary evidence and preserve pending warnings across gaps.
+- Track the primary lead time separately, including upgrades from older stores.
+- Show a confirmation deadline in diagnostics and separate observation and
+  forecast providers and publication times in sensors and on the card.
+- Compare complete warning event streams with an independent reference model
+  and cover reloads, changed options and multiple phases in both directions.
+
 ## 1.0.6
 
 - Keep the warning ID when an earlier forecast start passes without an

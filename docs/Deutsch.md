@@ -122,6 +122,12 @@ deiner Lärmrichtung (`single_direction_start`), sofern vorhanden. Das Attribut
 Fluglärm. Der Quellenstand kommt vom Anbieter. Die Fußzeile zeigt separat
 den letzten erfolgreichen Abruf (`last_success`) der Integration.
 
+Bei zwei Anbietern ordnet die Fußzeile den Quellenstand dem jeweiligen
+Anbieter zu. Richtungs- und Prognosesensor liefern dafür, soweit bekannt,
+`current_source`, `current_last_update`, `forecast_source` und
+`forecast_last_update`. Fehlt die Zeit des Windmodells, bleibt sie offen.
+Die bisherigen Felder `source` und `last_update` beschreiben das Gesamtergebnis.
+
 So erhältst du eine kompakte Karte für drei Tage ohne großen Statusbereich.
 
 ```yaml

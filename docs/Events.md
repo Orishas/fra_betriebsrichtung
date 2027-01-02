@@ -78,6 +78,7 @@ stateDiagram-v2
     cancelled --> announced : any linked future start returns
     announced --> awaiting_confirmation : earlier start passed, later start still pending
     uncertain --> awaiting_confirmation : earlier start passed, later start still pending
+    awaiting_confirmation --> cancelled : contradicted without linked replacement
     awaiting_confirmation --> announced : revised start
     awaiting_confirmation --> [*] : switch observed or deadline passed
     announced --> [*] : start reached
@@ -136,10 +137,30 @@ revision 5, even after a reload. Each cancelled cycle remembers its distinct
 starts until the last one is due. An unrelated start begins a new cycle.
 Older stores cannot reconstruct earlier starts that were never saved.
 
+### Troubleshoot a lingering notification
+
+Suppose a 14:00 phase moves to 13:45 and a separate phase at 17:00 already
+appears in the forecast. If no switch is observed at 13:45, a minute tick
+alone cannot move the notice to 17:00.
+
+- A gap or unchanged prediction keeps the notice pending. Diagnostics show
+  the final linked start in `active_warning.confirmation_deadline`, here 14:00.
+- Explicit contrary evidence at 13:45 with no replacement by the deadline
+  triggers `*_warning_cancelled`. A separate later phase earns its own ID
+  when it enters a warning window.
+- A return to 14:00 before the deadline produces `*_rescheduled` before
+  cancellation or `*_warning_restored` after cancellation.
+
+Check the ID and cancellation trigger in the automation trace. Expiry alone
+does not dismiss a persistent notification. For a missing first alert, check
+the confirmed direction and thresholds already due at setup. Changing the
+primary window resets both trackers even when swapping primary and extra
+minutes leaves the combined set unchanged.
+
 The diagnostics field `active_warning` shows kind, state, revision, current
 start, the number of distinct earlier starts (`previous_start_count`) and
 consumed lead times for this start (`sent_thresholds`, in minutes). It is
-null without an active advisory. IDs and previous timestamps are omitted.
+null without an active advisory. The ID and full list of previous starts are omitted.
 
 ### Example of a restored noise warning
 

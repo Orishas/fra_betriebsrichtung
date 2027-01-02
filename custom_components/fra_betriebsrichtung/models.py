@@ -74,6 +74,20 @@ class FraBetriebsrichtungData:
     observed_periods: tuple[Observation, ...] = ()
     verification: tuple[int, int] = (0, 0)
 
+    current_source: str | None = None
+    forecast_source: str | None = None
+    current_last_update: str | None = None
+    forecast_last_update: str | None = None
+
+    @property
+    def provenance(self) -> dict[str, str | None]:
+        return {
+            "current_source": self.current_source,
+            "forecast_source": self.forecast_source,
+            "current_last_update": self.current_last_update,
+            "forecast_last_update": self.forecast_last_update,
+        }
+
     @cached_property
     def phases(self) -> tuple[ForecastSlot, ...]:
         """Coalesce adjacent samples of one direction without bridging gaps."""

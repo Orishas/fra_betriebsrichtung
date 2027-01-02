@@ -1,7 +1,8 @@
 class FraViews extends FraTimeline {
   _forecastLabel(entities) {
     const hass = this._hass;
-    const source = hass.states[entities.forecast]?.attributes.source;
+    const attrs = hass.states[entities.forecast]?.attributes;
+    const source = attrs?.forecast_source ?? attrs?.source;
     const model = String(source).includes("betriebsrichtungsprognose.de");
     const validCurrent = ["BR 07", "BR 25"].includes(
       hass.states[entities.current]?.state,
@@ -269,17 +270,38 @@ class FraViews extends FraTimeline {
     if (!forecast) {
       return "";
     }
-    const source = forecast.attributes.source;
-    const lastUpdate = forecast.attributes.last_update;
+    const attr = forecast.attributes;
+    const source = attr.forecast_source ?? attr.source;
+    const separate =
+      attr.forecast_source &&
+      attr.current_source &&
+      attr.current_source !== source;
+    const lastUpdate = attr.forecast_source
+      ? attr.forecast_last_update
+      : attr.last_update;
     const success = parseDate(forecast.attributes.last_success);
     const updated = success ?? parseDate(forecast.last_updated);
     const stale = updated && Date.now() - updated.getTime() > 6 * 3600000;
     const parts = [];
     if (["unavailable", "unknown"].includes(forecast.state)) return "";
-    if (String(source).includes("betriebsrichtungsprognose.de"))
-      parts.push(localeText(hass, "Ersatzquelle", "Fallback"));
-    if (source) parts.push(String(source));
-    if (lastUpdate) {
+    if (separate) {
+      if (this._config.include_current)
+        parts.push(
+          localeText(hass, "Betrieb · ", "Operation · ") +
+            attr.current_source +
+            (attr.current_last_update ? " · " + attr.current_last_update : ""),
+        );
+      parts.push(
+        localeText(hass, "Prognose · ", "Forecast · ") +
+          source +
+          (lastUpdate ? " · " + lastUpdate : ""),
+      );
+    } else {
+      if (String(source).includes("betriebsrichtungsprognose.de"))
+        parts.push(localeText(hass, "Ersatzquelle", "Fallback"));
+      if (source) parts.push(String(source));
+    }
+    if (lastUpdate && !separate) {
       parts.push(
         localeText(hass, "Quellenstand ", "Published ") +
           String(lastUpdate).replace(/ (\d\d:\d\d)$/, "\u00a0$1"),
