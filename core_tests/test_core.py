@@ -416,3 +416,41 @@ async def _notifications(folder, quiet):
                 assert str(event.data["revision"]) in render(payload["message"])
     await fra.async_remove_entry(hass, SimpleNamespace(entry_id="example"))
     assert await warning_store(hass, "example").async_load() is None
+
+
+def test_notification_clock_changes(tmp_path):
+    asyncio.run(_notification_clock_changes(str(tmp_path)))
+
+
+async def _notification_clock_changes(folder):
+    import re
+    from zoneinfo import ZoneInfo
+
+    import yaml
+    from homeassistant.helpers.template import Template
+    from homeassistant.util import dt as dt_util
+
+    hass = HomeAssistant(folder)
+    original = dt_util.DEFAULT_TIME_ZONE
+    try:
+        dt_util.set_default_time_zone(ZoneInfo("Europe/Berlin"))
+        for name in ("Events", "Ereignisse"):
+            doc = (Path(__file__).parents[1] / "docs" / f"{name}.md").read_text()
+            blocks = re.findall(r"```yaml\n(.*?)```", doc, re.DOTALL)
+            assert len(blocks) == 2
+            for block in blocks:
+                msg = yaml.safe_load(block)["actions"][1]["else"][0]["data"]["message"]
+                for stamp, expected in [
+                    ("2026-03-29T00:30:00+00:00", "29.03. 01:30 CET"),
+                    ("2026-03-29T01:30:00+00:00", "29.03. 03:30 CEST"),
+                    ("2026-10-25T00:30:00+00:00", "25.10. 02:30 CEST"),
+                    ("2026-10-25T01:30:00+00:00", "25.10. 02:30 CET"),
+                ]:
+                    for key in ("start", "new_start"):
+                        data = {key: stamp, "revision": 1}
+                        res = Template(msg, hass).async_render(
+                            {"trigger": {"event": {"data": data}}}
+                        )
+                        assert expected in res
+    finally:
+        dt_util.set_default_time_zone(original)

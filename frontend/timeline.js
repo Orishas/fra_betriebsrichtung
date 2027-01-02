@@ -372,8 +372,10 @@ class FraTimeline extends HTMLElement {
           `<div class="scale"><span class="inset"></span><span class="hours">${labels}</span><span class="amount">${totals ? localize(hass, "legendNoise") : ""}</span></div>`,
         );
       }
-      // A 160px mobile track needs 15% for a 24px tap target.
-      const grouped = segments.some((seg) => seg.width < 15);
+      // Use one keyboard target until the measured row fits every button.
+      const grouped = segments.some(
+        (seg) => (seg.width * (this._trackWidth ?? 160)) / 100 < 24,
+      );
       const navigation = grouped
         ? ` data-track="${start}" role="group" tabindex="0" aria-label="${full} · ${localeText(hass, "Prognose mit Pfeiltasten erkunden", "Explore forecast with arrow keys")}"`
         : "";

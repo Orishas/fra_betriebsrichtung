@@ -76,10 +76,23 @@ stateDiagram-v2
     uncertain --> cancelled : contrary evidence
     announced --> cancelled : contrary evidence
     cancelled --> announced : any linked future start returns
+    announced --> awaiting_confirmation : earlier start passed, later start still pending
+    uncertain --> awaiting_confirmation : earlier start passed, later start still pending
+    awaiting_confirmation --> announced : revised start
+    awaiting_confirmation --> [*] : switch observed or deadline passed
     announced --> [*] : start reached
     uncertain --> [*] : start reached
     cancelled --> [*] : last linked start reached
 ```
+
+For both noise and quiet, a definite 13:45–13:55 phase moves a 14:00 warning
+forward even if coverage at 14:00 is missing. If the direction stays unchanged
+and the forecast returns to 14:00 at 13:46, a `*_rescheduled` event updates
+the same warning with a higher revision. Restoration requires explicit cancellation.
+
+In Europe/Berlin the examples display **02:30 CEST** and then **02:30 CET**
+when clocks go back. Add `%Z` to the time format in existing automations
+to distinguish these times.
 
 A cancelled 14:00 start remains eligible for restoration until 14:00, even
 if an intervening 14:15 forecast is announced and cancelled. A gap at 14:00
@@ -103,6 +116,7 @@ keeps the original notice uncertain. It cannot silently move to 14:15.
 | No active warning | No threshold was announced or the phase ended. | No advisory attributes. A first poll records already due thresholds silently. |
 | `announced` | A threshold was announced, a start moved or an earlier start returned. | Sensor attributes and the corresponding warning, rescheduling or restoration event. |
 | `uncertain` | The old start lacks decisive evidence. | The original time and ID remain visible. A gap alone produces no cancellation. |
+| `awaiting_confirmation` | An earlier start passed without an observed switch. | The ID remains available through the last linked start. The countdown reads 0. |
 | `cancelled` | Contrary evidence withdrew the notice, or another cancelled cycle took priority. | A cancellation event removes the notice. This state is stored internally and is absent from the active sensor attributes. |
 
 A complete outage pauses local checks. A forecast without a confirmed direction
@@ -176,7 +190,7 @@ actions:
           title: "FRA"
           message: >-
             Possible noise from
-            {{ as_local(as_datetime(trigger.event.data.new_start | default(trigger.event.data.start))).strftime('%d.%m. %H:%M') }}
+            {{ as_local(as_datetime(trigger.event.data.new_start | default(trigger.event.data.start))).strftime('%d.%m. %H:%M %Z') }}
             (revision {{ trigger.event.data.revision }}).
 ```
 
@@ -215,6 +229,6 @@ actions:
           title: "FRA"
           message: >-
             Quiet expected from
-            {{ as_local(as_datetime(trigger.event.data.new_start | default(trigger.event.data.start))).strftime('%d.%m. %H:%M') }}
+            {{ as_local(as_datetime(trigger.event.data.new_start | default(trigger.event.data.start))).strftime('%d.%m. %H:%M %Z') }}
             (revision {{ trigger.event.data.revision }}).
 ```

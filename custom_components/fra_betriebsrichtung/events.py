@@ -343,6 +343,7 @@ class WarningState(StrEnum):
 
     ANNOUNCED = "announced"
     UNCERTAIN = "uncertain"
+    AWAITING_CONFIRMATION = "awaiting_confirmation"
     CANCELLED = "cancelled"
 
 
@@ -447,7 +448,12 @@ class _Warning:
             if a.start > now or any(t > now for t in a.previous_starts)
         }
         if self.active and self.active.start < now:
-            self.active = None
+            # A forecast crossing is not an observed switch. Preserve the ID
+            # while a previously announced later start could still return.
+            if any(t >= now for t in self.active.previous_starts):
+                self.active.state = WarningState.AWAITING_CONFIRMATION
+            else:
+                self.active = None
 
     def emit(self, event, data, **payload):
         assert self.active
@@ -464,31 +470,40 @@ class _Warning:
             },
         )
 
-    def revise(self, data, start, returning):
+    def revise(self, data, start, returning, *, definite):
         if not self.active:
             return
         old = self.active.start
-        self.active.state = WarningState.ANNOUNCED
+        waiting = self.active.state == WarningState.AWAITING_CONFIRMATION
+        if waiting and start is None:
+            return
         if old == start:
+            self.active.state = WarningState.ANNOUNCED
             return
-        # A gap or a mixed prediction cannot retract a previous notice.
-        replacement = next(
-            (
-                s.direction
-                for s in data.forecast_slots
-                if (bounds := s.bounds()) and bounds[0] <= old < bounds[1]
-            ),
-            None,
-        )
-        if replacement not in DIRECTION_OPTIONS:
-            self.active.state = WarningState.UNCERTAIN
-            return
-        still_expected = (
-            (replacement != self.noise) if self.quiet else (replacement == self.noise)
-        )
-        if still_expected and (not start or start > old):
-            self.active.state = WarningState.UNCERTAIN
-            return
+        # A definite earlier start is actionable even when coverage ends
+        # before the old time. Gaps alone never cancel or postpone a notice.
+        earlier = definite and start is not None and start < old
+        if not waiting and not earlier:
+            replacement = next(
+                (
+                    s.direction
+                    for s in data.forecast_slots
+                    if (bounds := s.bounds()) and bounds[0] <= old < bounds[1]
+                ),
+                None,
+            )
+            if replacement not in DIRECTION_OPTIONS:
+                self.active.state = WarningState.UNCERTAIN
+                return
+            still_expected = (
+                (replacement != self.noise)
+                if self.quiet
+                else (replacement == self.noise)
+            )
+            if still_expected and (not start or start > old):
+                self.active.state = WarningState.UNCERTAIN
+                return
+        self.active.state = WarningState.ANNOUNCED
         if start and not returning:
             self.emit(
                 EVENT_QUIET_RESCHEDULED if self.quiet else EVENT_NOISE_RESCHEDULED,
@@ -528,7 +543,12 @@ class _Warning:
             ),
             None,
         )
-        self.revise(data, start, returning)
+        self.revise(
+            data,
+            start,
+            returning,
+            definite=self.quiet or bool(slot and slot.direction == self.noise),
+        )
         if start is None or (
             self.active and self.active.state == WarningState.UNCERTAIN
         ):

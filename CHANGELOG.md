@@ -1,5 +1,14 @@
 # Changes since v0.7.4
 
+## 1.0.6
+
+- Keep the warning ID when an earlier forecast start passes without an
+  observed switch and a later linked start is still pending.
+- Report definite earlier noise and quiet phases even across a forecast gap.
+- Group timeline controls by measured width and strengthen keyboard focus.
+- Distinguish repeated local times in English and German notifications.
+- Cover 8,192 additional warning sequences, clock changes and 320 px layouts.
+
 ## 1.0.5
 
 - Restore an explicitly cancelled warning when any of its previously announced
