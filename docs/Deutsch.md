@@ -178,6 +178,9 @@ Beispielautomationen für Lärm- und Ruheankündigungen.
 gleich. `revision` steigt mit jeder Nachricht. Beim Neuladen mit gleichen
 Einstellungen bleiben Kennung und Revision erhalten. Neue Korrekturen
 sind möglich. Bereits erreichte Schwellen werden nicht erneut gemeldet.
+Verstreicht ein vorgezogener Termin ohne Wechsel, bleibt die Warnung mit
+`awaiting_confirmation` offen, solange ein früher angekündigter späterer
+Termin noch aussteht.
 
 - `fra_betriebsrichtung_noise_warning_restored` meldet die Rückkehr eines ausdrücklich abgesagten Lärmbeginns.
 - `fra_betriebsrichtung_quiet_warning_cancelled` hebt eine angekündigte Ruhephase bei eindeutigem Gegenbeleg auf.

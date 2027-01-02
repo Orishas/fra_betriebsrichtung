@@ -64,10 +64,25 @@ stateDiagram-v2
     uncertain --> cancelled : eindeutiger Gegenbeleg
     announced --> cancelled : eindeutiger Gegenbeleg
     cancelled --> announced : zugehöriger zukünftiger Beginn kehrt zurück
+    announced --> awaiting_confirmation : vorgezogener Beginn verstrichen, späterer Termin offen
+    uncertain --> awaiting_confirmation : vorgezogener Beginn verstrichen, späterer Termin offen
+    awaiting_confirmation --> announced : neuer Beginn
+    awaiting_confirmation --> [*] : Wechsel bestätigt oder Frist abgelaufen
     announced --> [*] : Beginn erreicht
     uncertain --> [*] : Beginn erreicht
     cancelled --> [*] : letzter zugehöriger Beginn erreicht
 ```
+
+Beispiel für Lärm und Ruhe. Eine Warnung für 14 Uhr rückt auf 13:45 Uhr vor,
+wenn die Prognose die Phase von 13:45 bis 13:55 Uhr eindeutig zeigt.
+Das gilt auch bei einer Lücke um 14 Uhr. Bleibt die Richtung unverändert
+und meldet die Quelle um 13:46 Uhr erneut 14 Uhr, aktualisiert ein
+`*_rescheduled` dieselbe Warnung mit höherer Revision. Eine Wiederherstellung
+setzt eine ausdrückliche Absage voraus.
+
+Die Vorlagen zeigen in der Zeitzone Europe/Berlin beim Wechsel zur Winterzeit
+zuerst **02:30 CEST** und später **02:30 CET**. Ergänze in bestehenden
+Automationen bei Bedarf `%Z` im Zeitformat.
 
 Eine Absage für 14 Uhr bleibt bis 14 Uhr gespeichert, auch wenn zwischenzeitlich
 14:15 Uhr angekündigt und wieder abgesagt wird. Eine Lücke um 14 Uhr lässt
@@ -103,6 +118,7 @@ löscht die gespeicherten Warnungen.
 | Keine aktive Warnung | Noch keine Meldung oder Phase beendet. | Keine Warnungsattribute. Bereits fällige Schwellen bleiben beim ersten Abruf still. |
 | `announced` | Eine Warnung wurde gemeldet, verschoben oder wiederhergestellt. | Aktive Warnungsattribute und das jeweilige Ereignis. |
 | `uncertain` | Der bisherige Beginn ist unklar. | Beginn und ID bleiben erhalten. Eine Lücke allein löst keine Absage aus. |
+| `awaiting_confirmation` | Der vorgezogene Termin ist ohne beobachteten Wechsel verstrichen. | Die ID bleibt bis zum letzten zugehörigen Termin erhalten. Der Countdown steht auf 0. |
 | `cancelled` | Ein Gegenbeleg oder die Rückkehr einer anderen Warnung hebt die Meldung auf. | Absageereignis. Dieser Zustand bleibt intern gespeichert und erscheint nicht als aktive Warnung am Sensor. |
 
 Ein vollständiger Ausfall unterbricht die lokalen Prüfungen. Die Rückkehr
@@ -162,7 +178,7 @@ actions:
           title: "FRA"
           message: >-
             Fluglärm möglich ab
-            {{ as_local(as_datetime(trigger.event.data.new_start | default(trigger.event.data.start))).strftime('%d.%m. %H:%M') }}
+            {{ as_local(as_datetime(trigger.event.data.new_start | default(trigger.event.data.start))).strftime('%d.%m. %H:%M %Z') }}
             (Revision {{ trigger.event.data.revision }}).
 ```
 
@@ -201,6 +217,6 @@ actions:
           title: "FRA"
           message: >-
             Ruhe erwartet ab
-            {{ as_local(as_datetime(trigger.event.data.new_start | default(trigger.event.data.start))).strftime('%d.%m. %H:%M') }}
+            {{ as_local(as_datetime(trigger.event.data.new_start | default(trigger.event.data.start))).strftime('%d.%m. %H:%M %Z') }}
             (Revision {{ trigger.event.data.revision }}).
 ```

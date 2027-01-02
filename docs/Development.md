@@ -1,6 +1,6 @@
 # Upgrading and validating FRA Betriebsrichtung
 
-## Upgrade from v0.7.4, v1.0.0, v1.0.1, v1.0.2, v1.0.3 or v1.0.4
+## Upgrade from v0.7.4, v1.0.0, v1.0.1, v1.0.2, v1.0.3, v1.0.4 or v1.0.5
 
 1. Back up the Home Assistant configuration and local storage. Record the current
    entity IDs, direction option, warning window and any custom card settings.
@@ -14,6 +14,11 @@
    thresholds. Use the event examples in the [guide](../README.md).
 5. If the upgrade fails, restore the previous component and matching backup.
    Avoid manually editing Home Assistant storage.
+
+Regression coverage includes 512 existing warning sequences and 8,192
+additional sequences crossing forecast starts. Core renders all four
+notification templates across both clock changes. The browser suite tests
+320, 390, 768 and 1440 px, including resizing with keyboard focus.
 
 ## Data flow
 

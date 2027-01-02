@@ -102,6 +102,7 @@ const STYLES = `
   .confirmed-mark { pointer-events:none;position:absolute;bottom:2px;height:3px;background:currentColor; }
   .week { border-top:1px solid var(--fra-track); margin-top:12px; font-size:12px; }
   .week summary { cursor:pointer; padding:12px 0; font-size:13px; font-weight:600; }
+  .track:focus-visible .seg.selected, .seg:focus-visible { box-shadow: inset 0 0 0 1px var(--fra-ink), inset 0 0 0 4px #18212a; outline-color:white; }
   .week summary:focus-visible { outline:2px solid currentColor; outline-offset:-2px; }
   .week-caption { color:var(--fra-muted); margin-bottom:8px; text-align:right; }
   .week-row { display:grid; grid-template-columns:var(--fra-day,6.5em) 1fr auto; gap:8px; align-items:center; padding:4px 0; }

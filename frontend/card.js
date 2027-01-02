@@ -13,6 +13,15 @@ class FraBetriebsrichtungCard extends FraViews {
     this._config = { ...DEFAULT_CONFIG };
     this._hass = null;
     this._timer = null;
+    if (typeof ResizeObserver !== "undefined") {
+      this._trackObserver = new ResizeObserver(([entry]) => {
+        if (!this.isConnected || !entry?.target.isConnected) return;
+        const width = Math.floor(entry.contentRect.width);
+        if (!width || width === this._trackWidth) return;
+        this._trackWidth = width;
+        this._render();
+      });
+    }
     this._fingerprint = null;
   }
 
@@ -46,6 +55,7 @@ class FraBetriebsrichtungCard extends FraViews {
   }
 
   disconnectedCallback() {
+    this._trackObserver?.disconnect();
     this._stopTimer();
   }
 
@@ -157,6 +167,7 @@ class FraBetriebsrichtungCard extends FraViews {
     if (!hass) {
       return;
     }
+    this._trackObserver?.disconnect();
     const selectedEntities = entities || this._entities();
     const resolved = this._config.include_current
       ? selectedEntities
@@ -252,6 +263,9 @@ class FraBetriebsrichtungCard extends FraViews {
       </ha-card>
     `;
     this._attachHandlers(resolved);
+    // All day rows share the same columns, even when the totals are hidden.
+    const dayTrack = this.shadowRoot.querySelector(".row .track");
+    if (dayTrack && this.isConnected) this._trackObserver?.observe(dayTrack);
     const scroller = this.shadowRoot.querySelector(".compact-scroll");
     if (scroller) scroller.scrollLeft = scrollLeft;
     // A row can switch between a single tab stop and individual buttons

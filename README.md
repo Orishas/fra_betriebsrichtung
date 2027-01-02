@@ -308,6 +308,8 @@ and example automations for updating noise and quiet notifications in place.
 Warning events carry a stable `warning_id` and an increasing `revision` across
 reloads with the same settings. A gap can make a warning uncertain. The warning
 sensor exposes the active ID, revision, kind, start and state.
+After an earlier start passes without a switch, `awaiting_confirmation`
+keeps the warning open while a previously announced later start is pending.
 Use `warning_starts_in_minutes` with `warning_start` for the announced phase.
 The original `starts_in_minutes` still tracks the next noise slot. The two
 can differ during uncertain forecasts or quiet advisories.

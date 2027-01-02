@@ -6,7 +6,7 @@ const browser = await chromium.launch(
   process.env.CHROME_CHANNEL ? { channel: process.env.CHROME_CHANNEL } : {},
 );
 try {
-  for (const width of [390, 768, 1440]) {
+  for (const width of [320, 390, 768, 1440]) {
     const page = await browser.newPage({
       viewport: { width, height: 940 },
       timezoneId: "Europe/Berlin",
@@ -440,7 +440,45 @@ try {
     );
     await audit();
     await snap("compact-repeat-");
-    for (const minute of [215, 1224]) {
+    await card.evaluate((c) => {
+      const at = (n) => +new Date(2026, 6, 9, 0, n);
+      Date.now = () => at(216);
+      c._hass.states["sensor.fra_betriebsrichtung_forecast"].attributes.slots =
+        [
+          {
+            start: new Date(at(0)).toISOString(),
+            end: new Date(at(1440)).toISOString(),
+            direction: "BR 07",
+          },
+        ];
+      c.setConfig({
+        layout: "days",
+        days: 1,
+        include_current: false,
+        show_footer: false,
+      });
+    });
+    const rowTrack = card.locator(".row .track");
+    if (width === 320) {
+      await rowTrack.locator("span.seg").first().waitFor();
+      await card.locator(".row .day").tap();
+      assert.match(await card.locator(".periods").innerText(), /00:00–24:00/);
+      await card.locator(".row .day").tap();
+      await rowTrack.focus();
+      await page.keyboard.press("ArrowLeft");
+      await audit();
+      await snap("narrow");
+      await page.setViewportSize({ width: 390, height: 940 });
+      await card.locator("button.seg.past:focus").waitFor();
+      assert((await card.locator("button.seg.past").boundingBox()).width >= 24);
+      await page.setViewportSize({ width: 320, height: 940 });
+      await card.locator("[data-track]:focus .past.selected").waitFor();
+      await audit();
+    }
+    const minMinutes = Math.ceil(
+      (24 * 1440) / Math.floor((await rowTrack.boundingBox()).width),
+    );
+    for (const minute of [minMinutes - 1, 1440 - minMinutes]) {
       await card.evaluate((c, m) => {
         const at = (n) => +new Date(2026, 6, 9, 0, n);
         Date.now = () => at(m);
@@ -461,16 +499,16 @@ try {
       }, minute);
       const row = card.locator(".row");
       await row
-        .locator(minute === 215 ? "[data-track]" : "button.seg.past")
+        .locator(minute === minMinutes - 1 ? "[data-track]" : "button.seg.past")
         .focus();
-      if (minute === 215) await page.keyboard.press("ArrowLeft");
+      if (minute === minMinutes - 1) await page.keyboard.press("ArrowLeft");
       await card.evaluate((c) => {
         const next = Date.now() + 60000;
         Date.now = () => next;
         c._renderIfChanged();
       });
       const chosen =
-        minute === 215
+        minute === minMinutes - 1
           ? "button.seg.past:focus"
           : "[data-track]:focus .seg.past.selected";
       assert.equal(await row.locator(chosen).count(), 1);
@@ -488,6 +526,27 @@ try {
         await row.locator(".seg:not(.past):is(:focus,.selected)").count(),
         1,
       );
+      await audit();
+    }
+    if (width === 320) {
+      await card.evaluate((c) => {
+        const at = (n) => new Date(2026, 6, 9, 0, n).toISOString();
+        Date.now = () => Date.parse(at(180));
+        const f = c._hass.states["sensor.fra_betriebsrichtung_forecast"];
+        f.attributes.slots = [
+          { start: at(0), end: at(216), direction: "BR 07" },
+          { start: at(216), end: at(221), direction: "BR 25" },
+          { start: at(221), end: at(1440), direction: "BR 07" },
+        ];
+        c.setConfig({
+          layout: "days",
+          days: 1,
+          include_current: false,
+          show_footer: false,
+        });
+      });
+      await card.locator(".row .day").tap();
+      assert.match(await card.locator(".periods").innerText(), /03:36–03:41/);
       await audit();
     }
     assert.deepEqual(errors, []);
