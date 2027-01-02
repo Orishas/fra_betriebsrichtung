@@ -112,6 +112,13 @@ Lärmrichtung aus dem Attribut `noise_direction` des Prognosesensors übernehmen
 Damit bleibt der Wochenverlauf im Ersatzbetrieb verfügbar. Das Windmodell
 kann die aktuelle Betriebsrichtung nicht bestätigen.
 
+Der Umwelthaus-Zeitstempel gehört zur Prognose. Ohne gesonderte Angabe zum
+Betrieb fehlt `current_last_update`. Der Betriebsbeginn steht in
+`current_since_start`. Nicht existierende Berliner Ortszeiten entfallen.
+In der doppelten Herbststunde nutzt das Windmodell eindeutige Nachbarwerte im
+Dreistundenabstand. Sonst bleibt der Zeitpunkt offen. Bei mehrdeutigem
+Betriebsbeginn bleibt die Dauer unbekannt.
+
 Bei einem laufenden Übergang, einer Lücke oder widersprüchlichen Daten
 zeigt die Karte die Unsicherheit an. Einen Countdown gibt es nur bei
 durchgehender Prognose bis zum Wechsel. Bei gemischter Richtung zeigt
@@ -186,7 +193,9 @@ Einstellungen bleiben Kennung und Revision erhalten. Neue Korrekturen
 sind möglich. Bereits erreichte Schwellen werden nicht erneut gemeldet.
 Verstreicht ein vorgezogener Termin ohne Wechsel, bleibt die Warnung mit
 `awaiting_confirmation` offen, solange ein früher angekündigter späterer
-Termin noch aussteht.
+Termin noch aussteht. Eine unabhängige Folgephase kann gleichzeitig eine
+eigene Warnung auslösen. Der Sensor zeigt vorrangig den kommenden Termin.
+Die Diagnose enthält `active_warning_count` und `active_warnings`.
 
 - `fra_betriebsrichtung_noise_warning_restored` meldet die Rückkehr eines ausdrücklich abgesagten Lärmbeginns.
 - `fra_betriebsrichtung_quiet_warning_cancelled` hebt eine angekündigte Ruhephase bei eindeutigem Gegenbeleg auf.

@@ -1,5 +1,5 @@
 // Shared defaults and translations.
-const CARD_VERSION = "1.0.7";
+const CARD_VERSION = "1.0.8";
 const MINUTE_MS = 60000;
 const DAY_MS = 86400000;
 

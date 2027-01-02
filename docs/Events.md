@@ -176,6 +176,19 @@ null without an active advisory. The ID and full list of previous starts are omi
 }
 ```
 
+### Parallel notifications
+
+At 13:46 an early 13:45 start still awaits confirmation until 14:00.
+Another phase starts at 13:58. With a 60-minute window, the second phase
+now triggers its own notification with 12 minutes left. This works for
+noise and quiet. The sensor prioritizes the upcoming notice. Diagnostics
+show `active_warning_count` and all open states in `active_warnings`
+without IDs. The primary notice remains available as `active_warning`.
+
+Both automations below use the event's `warning_id` in the notification
+ID. Cancelling the first notice leaves the second visible. Read the ID
+from each event because the sensor may already show the next notice.
+
 ### Update a single notification
 
 This example keeps one persistent notification per warning. A revision
@@ -185,6 +198,7 @@ The notification remains until dismissed or cancelled.
 ```yaml
 alias: "FRA – Follow a noise warning"
 mode: queued
+max: 20
 triggers:
   - trigger: event
     event_type: fra_betriebsrichtung_noise_warning
@@ -208,7 +222,7 @@ actions:
       - action: persistent_notification.create
         data:
           notification_id: "{{ notice }}"
-          title: "FRA"
+          title: "FRA · Noise"
           message: >-
             Possible noise from
             {{ as_local(as_datetime(trigger.event.data.new_start | default(trigger.event.data.start))).strftime('%d.%m. %H:%M %Z') }}
@@ -224,6 +238,7 @@ multiple shifts, explicit cancellation and a restart.
 ```yaml
 alias: "FRA – Follow a quiet period"
 mode: queued
+max: 20
 triggers:
   - trigger: event
     event_type: fra_betriebsrichtung_quiet_warning
@@ -247,7 +262,7 @@ actions:
       - action: persistent_notification.create
         data:
           notification_id: "{{ notice }}"
-          title: "FRA"
+          title: "FRA · Quiet"
           message: >-
             Quiet expected from
             {{ as_local(as_datetime(trigger.event.data.new_start | default(trigger.event.data.start))).strftime('%d.%m. %H:%M %Z') }}

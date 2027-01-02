@@ -225,45 +225,54 @@ class FraEvents:
         """Describe the active advisory independently of the sensor threshold."""
         return self.warning_attributes_at(None)
 
-    def warning_attributes_at(self, now: datetime | None) -> dict:
-        """Count down to the announced start even if a different slot is forecast."""
+    def _open_warnings(self):
         for tracker in (self._noise_alert, self._quiet_alert):
-            if alert := tracker.active:
-                attrs = {
-                    "warning_id": alert.warning_id,
-                    "warning_revision": alert.revision,
-                    "warning_kind": "quiet" if tracker.quiet else "noise",
-                    "warning_start": alert.start.isoformat(),
-                    "warning_state": alert.state.value,
-                }
-                if now is not None:
-                    attrs["warning_starts_in_minutes"] = max(
-                        0,
-                        ceil((alert.start - now.astimezone(UTC)).total_seconds() / 60),
-                    )
-                return attrs
+            for alert in tracker.open_alerts():
+                yield tracker, alert
+
+    @staticmethod
+    def _attributes(tracker, alert):
+        return {
+            "warning_id": alert.warning_id,
+            "warning_revision": alert.revision,
+            "warning_kind": "quiet" if tracker.quiet else "noise",
+            "warning_start": alert.start.isoformat(),
+            "warning_state": alert.state.value,
+        }
+
+    def warning_attributes_at(self, now: datetime | None) -> dict:
+        """Prefer the next announced phase over a past, unconfirmed start."""
+        for tracker, alert in self._open_warnings():
+            attrs = self._attributes(tracker, alert)
+            if now is not None:
+                attrs["warning_starts_in_minutes"] = max(
+                    0, ceil((alert.start - now.astimezone(UTC)).total_seconds() / 60)
+                )
+            return attrs
         return {}
 
     @property
+    def all_warning_diagnostics(self) -> list[dict]:
+        """Report overlapping cycles without notification identifiers."""
+        rows = []
+        for tracker, alert in self._open_warnings():
+            attrs = self._attributes(tracker, alert)
+            attrs.pop("warning_id")
+            if (
+                alert.state == WarningState.AWAITING_CONFIRMATION
+                and alert.previous_starts
+            ):
+                attrs["confirmation_deadline"] = max(alert.previous_starts).isoformat()
+            attrs["previous_start_count"] = len(alert.previous_starts)
+            attrs["sent_thresholds"] = sorted(
+                m for t, m in tracker.sent if t == alert.start
+            )
+            rows.append(attrs)
+        return rows
+
+    @property
     def warning_diagnostics(self) -> dict | None:
-        """Expose current status without notification IDs or stored schedules."""
-        for tracker in (self._noise_alert, self._quiet_alert):
-            if alert := tracker.active:
-                attrs = self.warning_attributes
-                attrs.pop("warning_id")
-                if (
-                    alert.state == WarningState.AWAITING_CONFIRMATION
-                    and alert.previous_starts
-                ):
-                    attrs["confirmation_deadline"] = max(
-                        alert.previous_starts
-                    ).isoformat()
-                attrs["previous_start_count"] = len(alert.previous_starts)
-                attrs["sent_thresholds"] = sorted(
-                    m for t, m in tracker.sent if t == alert.start
-                )
-                return attrs
-        return None
+        return next(iter(self.all_warning_diagnostics), None)
 
     def failed(self) -> None:
         """Notify once per complete outage after at least one successful poll."""
@@ -339,10 +348,10 @@ class FraEvents:
         for tracker in (self._noise_alert, self._quiet_alert):
             tracker.expire(now)
         if data.current_direction == self._noise:
-            self._noise_alert.active = None
+            self._noise_alert.confirm()
             self._quiet_alert.check(data, now, initial)
         elif data.current_direction:
-            self._quiet_alert.active = None
+            self._quiet_alert.confirm()
             self._noise_alert.check(data, now, initial)
 
         if self._store and (snapshot := self.snapshot()) != self._saved:
@@ -388,7 +397,7 @@ class _Alert:
 
 
 class _Warning:
-    """One upcoming phase with a stable identity across forecast revisions."""
+    """Track the next phase and independently pending earlier cycles."""
 
     def __init__(self, fire, noise: str, windows: set[int], *, quiet: bool):
         self.fire = fire
@@ -398,13 +407,23 @@ class _Warning:
         self.sent: set[tuple[datetime, int]] = set()
         self.active: _Alert | None = None
         self.cancelled: dict[str, _Alert] = {}
+        self.pending: dict[str, _Alert] = {}
+
+    def open_alerts(self):
+        if self.active:
+            yield self.active
+        yield from self.pending.values()
+
+    def confirm(self):
+        self.active = None
+        self.pending.clear()
 
     def snapshot(self):
         return {
             "windows": sorted(self.windows),
             "sent": [[t.isoformat(), m] for t, m in sorted(self.sent)],
             "alerts": [
-                a.snapshot() for a in [self.active, *self.cancelled.values()] if a
+                a.snapshot() for a in [*self.open_alerts(), *self.cancelled.values()]
             ],
         }
 
@@ -452,6 +471,8 @@ class _Warning:
                 }
             if state == WarningState.CANCELLED:
                 self.cancelled[uid] = alert
+            elif state == WarningState.AWAITING_CONFIRMATION or self.active:
+                self.pending[uid] = alert
             else:
                 self.active = alert
 
@@ -464,22 +485,28 @@ class _Warning:
             for uid, a in self.cancelled.items()
             if a.start > now or any(t > now for t in a.previous_starts)
         }
-        if self.active and self.active.start < now:
-            # A forecast crossing is not an observed switch. Preserve the ID
-            # while a previously announced later start could still return.
-            if any(t >= now for t in self.active.previous_starts):
-                self.active.state = WarningState.AWAITING_CONFIRMATION
-            else:
-                self.active = None
+        # v1 stores already contain an alerts list. Keep every live cycle
+        # and promote the nearest future notice to the legacy sensor fields.
+        live = []
+        for alert in self.open_alerts():
+            if alert.start < now:
+                if not any(t >= now for t in alert.previous_starts):
+                    continue
+                alert.state = WarningState.AWAITING_CONFIRMATION
+            live.append(alert)
+        future = [a for a in live if a.state != WarningState.AWAITING_CONFIRMATION]
+        self.active = min(future, key=lambda a: a.start, default=None)
+        self.pending = {a.warning_id: a for a in live if a is not self.active}
 
-    def emit(self, event, data, **payload):
-        assert self.active
-        self.active.revision += 1
+    def emit(self, event, data, *, alert=None, **payload):
+        alert = alert or self.active
+        assert alert
+        alert.revision += 1
         self.fire(
             event,
             {
-                "warning_id": self.active.warning_id,
-                "revision": self.active.revision,
+                "warning_id": alert.warning_id,
+                "revision": alert.revision,
                 "noise_direction": self.noise,
                 "source": data.source,
                 "last_update": data.last_update,
@@ -538,6 +565,35 @@ class _Warning:
             )
             self.active = None
 
+    def _reconcile_pending(self, data, start):
+        """Resolve only cycles supported or contradicted by this forecast."""
+        for uid, alert in list(self.pending.items()):
+            waiting = alert.state == WarningState.AWAITING_CONFIRMATION
+            linked = start == alert.start or start in alert.previous_starts
+            contradicted = self._expected_at(data, alert.start) is False
+            if not linked and not contradicted:
+                continue
+            previous = self.active
+            self.active = self.pending.pop(uid)
+            if linked or (
+                waiting
+                and start
+                and not previous
+                and start <= max(alert.previous_starts)
+            ):
+                # A formerly linked start can return while a distinct later
+                # notice is still forecast. Keep its ID for the next turn.
+                if previous:
+                    if self._expected_at(data, previous.start) is False:
+                        self.active = previous
+                        self.revise(data, None, None, definite=False)
+                        self.active = alert
+                    else:
+                        self.pending[previous.warning_id] = previous
+                continue
+            self.revise(data, None, None, definite=False)
+            self.active = previous
+
     def check(self, data, now, initial):
         slot = None
         if self.quiet:
@@ -545,18 +601,7 @@ class _Warning:
         else:
             slot = next_noise_slot(data, self.noise, now)
             start = slot_start_datetime(slot) if slot else None
-        if self.active and self.active.state == WarningState.AWAITING_CONFIRMATION:
-            linked = self.active.previous_starts
-            # The clock alone cannot move a notice to another phase.
-            if (
-                start not in linked
-                and self._expected_at(data, self.active.start) is not False
-            ):
-                return
-            if start is None or start > max(linked):
-                # Close the old cycle. A separate phase can still earn its
-                # own warning below if it has entered a configured window.
-                self.revise(data, None, None, definite=False)
+        self._reconcile_pending(data, start)
         # A cancellation covers the entire warning, including earlier
         # announced starts that already consumed their threshold receipts.
         returning = next(
@@ -575,6 +620,31 @@ class _Warning:
             returning,
             definite=self.quiet or bool(slot and slot.direction == self.noise),
         )
+        # A returning earlier start must not suppress extra thresholds
+        # on a separate future notice that is still in the forecast.
+        for pending in self.pending.values():
+            if pending.start <= now or pending.start == start:
+                continue
+            for phase in data.phases:
+                if slot_start_datetime(phase) != pending.start:
+                    continue
+                if self.quiet:
+                    matches = (
+                        phase.direction in DIRECTION_OPTIONS
+                        and phase.direction != self.noise
+                    )
+                else:
+                    matches = slot_matches_direction(phase, self.noise)
+                if matches:
+                    self._notify_due(
+                        data,
+                        pending.start,
+                        now,
+                        initial,
+                        None if self.quiet else phase,
+                        pending,
+                    )
+                break
         if start is None or (
             self.active and self.active.state == WarningState.UNCERTAIN
         ):
@@ -590,14 +660,18 @@ class _Warning:
                 start=start.isoformat(),
                 starts_in_minutes=lead,
             )
+        self._notify_due(data, start, now, initial, slot, self.active)
+
+    def _notify_due(self, data, start, now, initial, slot, alert):
+        lead = ceil((start - now).total_seconds() / 60)
         due = [m for m in self.windows if lead <= m and (start, m) not in self.sent]
         if not due:
             return
         self.sent.update((start, m) for m in due)
         if initial:
             return
-        if not self.active:
-            self.active = _Alert(start)
+        if alert is None:
+            self.active = alert = _Alert(start)
         payload = {
             "start": start.isoformat(),
             "starts_in_minutes": lead,
@@ -607,5 +681,8 @@ class _Warning:
         if slot:
             payload["next_slot"] = slot.as_dict()
         self.emit(
-            EVENT_QUIET_WARNING if self.quiet else EVENT_NOISE_WARNING, data, **payload
+            EVENT_QUIET_WARNING if self.quiet else EVENT_NOISE_WARNING,
+            data,
+            alert=alert,
+            **payload,
         )

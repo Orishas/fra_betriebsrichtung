@@ -166,6 +166,21 @@ Revision, den aktuellen Beginn, die Anzahl anderer bisheriger Startzeiten
 für diesen Beginn (`sent_thresholds`, Minuten). Ohne aktive Warnung ist der
 Wert null. Die ID und die vollständige Liste früherer Termine bleiben verborgen.
 
+## Parallele Benachrichtigungen
+
+Um 13:46 Uhr wartet die vorgezogene Warnung für 13:45 Uhr noch bis 14 Uhr
+auf Bestätigung. Eine weitere Phase beginnt um 13:58 Uhr. Bei 60 Minuten
+Vorlauf meldet die Integration die zweite Phase jetzt mit eigener ID und
+zwölf Minuten Restzeit. Das gilt für Lärm und Ruhe. Die nächste Warnung
+hat am Sensor Vorrang. Die Diagnose zeigt unter `active_warning_count`
+die Anzahl und unter `active_warnings` alle offenen Zustände ohne IDs.
+`active_warning` bleibt für die vorrangige Warnung erhalten.
+
+Die beiden Automationen unten verwenden `warning_id` als Teil der
+Benachrichtigungs-ID. So kann eine Absage die erste Meldung entfernen,
+während die zweite bestehen bleibt. Verwende für jede Änderung die ID
+aus dem Ereignis. Die Sensor-ID kann bereits zur nächsten Meldung gehören.
+
 ## Eine Benachrichtigung je Warnung
 
 Die Automation aktualisiert die Meldung bei einer Verschiebung, entfernt sie
@@ -174,6 +189,7 @@ bei Absage und zeigt sie bei Rückkehr unter derselben ID wieder an.
 ```yaml
 alias: "FRA – Lärmwarnung verfolgen"
 mode: queued
+max: 20
 triggers:
   - trigger: event
     event_type: fra_betriebsrichtung_noise_warning
@@ -197,7 +213,7 @@ actions:
       - action: persistent_notification.create
         data:
           notification_id: "{{ notice }}"
-          title: "FRA"
+          title: "FRA · Lärm"
           message: >-
             Fluglärm möglich ab
             {{ as_local(as_datetime(trigger.event.data.new_start | default(trigger.event.data.start))).strftime('%d.%m. %H:%M %Z') }}
@@ -213,6 +229,7 @@ bei Rückkehr eines früheren Beginns die Meldung mit derselben ID.
 ```yaml
 alias: "FRA – Ruhephase verfolgen"
 mode: queued
+max: 20
 triggers:
   - trigger: event
     event_type: fra_betriebsrichtung_quiet_warning
@@ -236,7 +253,7 @@ actions:
       - action: persistent_notification.create
         data:
           notification_id: "{{ notice }}"
-          title: "FRA"
+          title: "FRA · Ruhe"
           message: >-
             Ruhe erwartet ab
             {{ as_local(as_datetime(trigger.event.data.new_start | default(trigger.event.data.start))).strftime('%d.%m. %H:%M %Z') }}

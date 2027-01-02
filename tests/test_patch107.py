@@ -156,7 +156,7 @@ def test_split_sources(stamp):
     attrs = _forecast_attrs(data)
     assert attrs["current_source"] == "Umwelthaus"
     assert attrs["forecast_source"] == "wind"
-    assert attrs["current_last_update"] == "10:00"
+    assert "current_last_update" not in attrs
     assert attrs.get("forecast_last_update") == stamp
     assert attrs["last_update"] == "10:00"
     assert merge_data(None, fallback).current_source is None

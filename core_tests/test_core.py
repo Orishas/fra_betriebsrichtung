@@ -454,3 +454,62 @@ async def _notification_clock_changes(folder):
                         assert expected in res
     finally:
         dt_util.set_default_time_zone(original)
+
+
+def test_parallel_store(tmp_path):
+    asyncio.run(_parallel_store(str(tmp_path)))
+
+
+async def _parallel_store(folder):
+    from custom_components.fra_betriebsrichtung.events import FraEvents
+    from custom_components.fra_betriebsrichtung.models import (
+        ForecastSlot,
+        FraBetriebsrichtungData,
+    )
+
+    hass = HomeAssistant(folder)
+    t = datetime(2026, 1, 1, 14, tzinfo=UTC)
+    minute = timedelta(minutes=1)
+
+    def slot(left, right, direction):
+        return ForecastSlot(
+            "",
+            "",
+            direction,
+            start_iso=(t + left * minute).isoformat(),
+            end_iso=(t + right * minute).isoformat(),
+        )
+
+    data = FraBetriebsrichtungData(
+        current_direction="BR 25",
+        forecast_slots=(slot(-60, 0, "BR 25"), slot(0, 60, "BR 07")),
+    )
+    events = FraEvents(hass, "BR 07", 60, (15,))
+    await events.async_load(hass, "parallel")
+    events.check_warning(data, t - 45 * minute)
+    data = replace(
+        data,
+        forecast_slots=(
+            slot(-60, -15, "BR 25"),
+            slot(-15, -5, "BR 07"),
+            slot(-5, 30, "BR 25"),
+            slot(30, 60, "BR 07"),
+        ),
+    )
+    for m in (-35, -14):
+        events.check_warning(data, t + m * minute)
+    await events.async_flush()
+    restored = FraEvents(hass, "BR 07", 60, (15,))
+    await restored.async_load(hass, "parallel")
+    assert len(restored.all_warning_diagnostics) == 2
+    assert restored.snapshot() == events.snapshot()
+    restored.update(None, data, t - 13 * minute)
+    assert restored.snapshot() == events.snapshot()
+    restored.check_warning(data, t + 15 * minute)
+    assert len(restored.all_warning_diagnostics) == 1
+    assert restored.warning_attributes["warning_revision"] == 2
+    assert (
+        restored.warning_attributes["warning_id"]
+        == events.warning_attributes["warning_id"]
+    )
+    await restored.async_flush()

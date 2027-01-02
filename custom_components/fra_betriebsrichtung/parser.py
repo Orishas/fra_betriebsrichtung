@@ -92,6 +92,7 @@ def parse_umwelthaus(html: str) -> FraBetriebsrichtungData | None:
         forecast_slots=forecast_slots,
         source=SOURCE_UMWELTHAUS,
         last_update=last_update,
+        forecast_last_update=last_update,
     )
     return data if data.has_any_data else None
 
@@ -152,10 +153,29 @@ def _brp_slots(chart: dict[str, Any]) -> tuple[ForecastSlot, ...]:
 
     positive, negative = axis
     points = []
-    for index, label in enumerate(labels):
-        start = _datetime_from_fallback_label(label)
-        if start is None:
+    candidates = [_fallback_candidates(label) for label in labels]
+    for index, options in enumerate(candidates):
+        if not options:
             continue
+        start = options[0]
+        if len(options) > 1:
+            # Infer a fold only when the neighbouring three-hour samples
+            # support exactly one UTC instant. A tie leaves a gap.
+            matched = [
+                option
+                for option in options
+                if any(
+                    0 <= index + step < len(candidates)
+                    and len(candidates[index + step]) == 1
+                    and candidates[index + step][0].astimezone(UTC)
+                    == option.astimezone(UTC) + timedelta(hours=step * BRP_SLOT_HOURS)
+                    for step in (-1, 1)
+                )
+            ]
+            if len(matched) != 1:
+                points.append((start, None))
+                continue
+            start = matched[0]
         wind = winds[index] if index < len(winds) else None
         value = values[index] if index < len(values) else None
         points.append((start, _brp_direction(value, wind, positive, negative)))
@@ -180,7 +200,11 @@ def _ordered_slots(
             continue
         start = stamp.astimezone(AIRPORT_TZ)
         # A regular 22:00–06:00 local window spans nine hours in autumn.
-        limit = (start + timedelta(hours=hours)).astimezone(UTC)
+        limit = (
+            stamp + timedelta(hours=hours)
+            if merge
+            else (start + timedelta(hours=hours)).astimezone(UTC)
+        )
         # Missing samples must not extend an adjacent prediction indefinitely.
         end = (
             min(times[index + 1], limit) if index + 1 < len(times) else limit
@@ -250,13 +274,13 @@ def merge_data(
         forecast = fallback
     provenance = {
         "current_source": current.source if current and current.has_current else None,
-        "current_last_update": current.last_update
+        "current_last_update": current.current_last_update
         if current and current.has_current
         else None,
         "forecast_source": forecast.source
         if forecast and forecast.has_forecast
         else None,
-        "forecast_last_update": forecast.last_update
+        "forecast_last_update": (forecast.forecast_last_update or forecast.last_update)
         if forecast and forecast.has_forecast
         else None,
     }
@@ -447,21 +471,32 @@ def _direction_from_state(value: Any) -> str | None:
 
 
 def _datetime_from_fallback_label(label: Any) -> datetime | None:
-    if not isinstance(label, str):
-        return None
+    candidates = _fallback_candidates(label)
+    return candidates[0] if len(candidates) == 1 else None
 
+
+def _fallback_candidates(label: Any) -> tuple[datetime, ...]:
+    if not isinstance(label, str):
+        return ()
     match = re.search(r"\b(\d{1,2})\.(\d{1,2})\s+(\d{2}):(\d{2})$", label.strip())
     if not match:
-        return None
-
-    now = datetime.now(AIRPORT_TZ)
+        return ()
     day, month, hour, minute = (int(part) for part in match.groups())
-    return _yearless(now, month, day, hour, minute, forecast=True)
+    return _local_candidates(
+        datetime.now(AIRPORT_TZ), month, day, hour, minute, forecast=True
+    )
 
 
 def _yearless(
     now: datetime, month: int, day: int, hour: int, minute: int, *, forecast: bool
 ) -> datetime | None:
+    options = _local_candidates(now, month, day, hour, minute, forecast=forecast)
+    return options[0] if len(options) == 1 else None
+
+
+def _local_candidates(
+    now: datetime, month: int, day: int, hour: int, minute: int, *, forecast: bool
+) -> tuple[datetime, ...]:
     """Infer a source year before constructing a possibly invalid leap day."""
     try:
         # Use a leap year to compare month/day even if this year lacks Feb 29.
@@ -474,9 +509,18 @@ def _yearless(
             year += 1
         elif candidate > reference + timedelta(days=180 if forecast else 1):
             year -= 1
-        return candidate.replace(year=year)
+        local = candidate.replace(year=year, fold=0)
     except ValueError:
-        return None
+        return ()
+    # UTC round trips reject nonexistent wall times and the artificial
+    # second fold of ordinary times, regardless of the polling clock.
+    candidates = []
+    for fold in (0, 1):
+        stamp = local.replace(fold=fold)
+        restored = stamp.astimezone(UTC).astimezone(AIRPORT_TZ)
+        if restored == stamp and restored.fold == fold:
+            candidates.append(stamp)
+    return tuple(candidates)
 
 
 def _select_text(soup: BeautifulSoup, selector: str) -> str | None:
