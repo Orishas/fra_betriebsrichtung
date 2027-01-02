@@ -237,10 +237,31 @@ def merge_data(
     primary: FraBetriebsrichtungData | None, fallback: FraBetriebsrichtungData | None
 ) -> FraBetriebsrichtungData | None:
     """Merge primary and fallback data without inventing missing values."""
-    if primary is None:
-        return fallback
-    if fallback is None:
-        return primary
+    base = primary or fallback
+    if base is None:
+        return None
+    current = base if base.has_current else fallback
+    forecast = (
+        base
+        if base.forecast_slots or not (fallback and fallback.forecast_slots)
+        else fallback
+    )
+    if not forecast.has_forecast:
+        forecast = fallback
+    provenance = {
+        "current_source": current.source if current and current.has_current else None,
+        "current_last_update": current.last_update
+        if current and current.has_current
+        else None,
+        "forecast_source": forecast.source
+        if forecast and forecast.has_forecast
+        else None,
+        "forecast_last_update": forecast.last_update
+        if forecast and forecast.has_forecast
+        else None,
+    }
+    if primary is None or fallback is None:
+        return replace(base, **provenance)
 
     uses_fallback = (
         (not primary.has_current and fallback.has_current)
@@ -256,6 +277,7 @@ def merge_data(
         )
 
     return FraBetriebsrichtungData(
+        **provenance,
         current_direction=primary.current_direction or fallback.current_direction,
         current_label=primary.current_label or fallback.current_label,
         current_since_start=primary.current_since_start or fallback.current_since_start,

@@ -74,6 +74,7 @@ def _forecast_value(data: FraBetriebsrichtungData) -> str | None:
 def _current_attrs(data: FraBetriebsrichtungData) -> dict[str, Any]:
     return without_none(
         {
+            **data.provenance,
             ATTR_LABEL: data.current_label,
             "observed_periods": [p.as_dict() for p in data.observed_periods],
             ATTR_CURRENT_SINCE_START: data.current_since_start,
@@ -88,6 +89,7 @@ def _forecast_attrs(data: FraBetriebsrichtungData) -> dict[str, Any]:
     slot = first_forecast_slot(data, dt_util.now())
     return without_none(
         {
+            **data.provenance,
             ATTR_NEXT_SLOT: slot.as_dict() if slot else None,
             "last_success": data.last_success,
             "verified_samples": data.verification[1],

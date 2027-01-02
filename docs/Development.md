@@ -1,6 +1,6 @@
 # Upgrading and validating FRA Betriebsrichtung
 
-## Upgrade from v0.7.4, v1.0.0, v1.0.1, v1.0.2, v1.0.3, v1.0.4 or v1.0.5
+## Upgrade from v0.7.4, v1.0.0, v1.0.1, v1.0.2, v1.0.3, v1.0.4, v1.0.5 or v1.0.6
 
 1. Back up the Home Assistant configuration and local storage. Record the current
    entity IDs, direction option, warning window and any custom card settings.
@@ -19,6 +19,12 @@ Regression coverage includes 512 existing warning sequences and 8,192
 additional sequences crossing forecast starts. Core renders all four
 notification templates across both clock changes. The browser suite tests
 320, 390, 768 and 1440 px, including resizing with keyboard focus.
+
+In addition, `tests/test_patch107.py` compares 128 sequences against a
+separate transition table for waiting, cancellation and return. It checks
+event order, every payload field, silent ticks and reloads for both kinds.
+The v1 store now records `primary_minutes`. Older records use the quiet
+tracker's single window to recover that setting.
 
 ## Data flow
 

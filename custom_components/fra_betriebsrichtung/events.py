@@ -162,6 +162,7 @@ class FraEvents:
     ) -> None:
         self._fire = hass.bus.async_fire
         self._noise = noise_direction
+        self._primary_minutes = warning_minutes
         self._noise_alert = _Warning(
             self._fire, noise_direction, set(extras) | {warning_minutes}, quiet=False
         )
@@ -200,6 +201,7 @@ class FraEvents:
         """Return a detached JSON snapshot including the applicable settings."""
         return {
             "direction": self._noise,
+            "primary_minutes": self._primary_minutes,
             "noise": self._noise_alert.snapshot(),
             "quiet": self._quiet_alert.snapshot(),
         }
@@ -207,6 +209,14 @@ class FraEvents:
     def restore(self, snapshot):
         """Ignore records from another local noise direction."""
         if isinstance(snapshot, dict) and snapshot.get("direction") == self._noise:
+            # Before 1.0.7 the quiet tracker alone stored the primary window.
+            primary = snapshot.get("primary_minutes")
+            quiet = snapshot.get("quiet")
+            if primary is None and isinstance(quiet, dict):
+                if quiet.get("windows") != [self._primary_minutes]:
+                    return
+            elif primary != self._primary_minutes:
+                return
             self._noise_alert.restore(snapshot.get("noise"))
             self._quiet_alert.restore(snapshot.get("quiet"))
 
@@ -241,6 +251,13 @@ class FraEvents:
             if alert := tracker.active:
                 attrs = self.warning_attributes
                 attrs.pop("warning_id")
+                if (
+                    alert.state == WarningState.AWAITING_CONFIRMATION
+                    and alert.previous_starts
+                ):
+                    attrs["confirmation_deadline"] = max(
+                        alert.previous_starts
+                    ).isoformat()
                 attrs["previous_start_count"] = len(alert.previous_starts)
                 attrs["sent_thresholds"] = sorted(
                     m for t, m in tracker.sent if t == alert.start
@@ -470,13 +487,22 @@ class _Warning:
             },
         )
 
+    def _expected_at(self, data, at: datetime) -> bool | None:
+        """Distinguish a definite contradiction from gaps and transitions."""
+        for slot in data.forecast_slots:
+            if (
+                (bounds := slot.bounds())
+                and bounds[0] <= at < bounds[1]
+                and slot.direction in DIRECTION_OPTIONS
+            ):
+                return (slot.direction == self.noise) != self.quiet
+        return None
+
     def revise(self, data, start, returning, *, definite):
         if not self.active:
             return
         old = self.active.start
         waiting = self.active.state == WarningState.AWAITING_CONFIRMATION
-        if waiting and start is None:
-            return
         if old == start:
             self.active.state = WarningState.ANNOUNCED
             return
@@ -484,22 +510,10 @@ class _Warning:
         # before the old time. Gaps alone never cancel or postpone a notice.
         earlier = definite and start is not None and start < old
         if not waiting and not earlier:
-            replacement = next(
-                (
-                    s.direction
-                    for s in data.forecast_slots
-                    if (bounds := s.bounds()) and bounds[0] <= old < bounds[1]
-                ),
-                None,
-            )
-            if replacement not in DIRECTION_OPTIONS:
+            still_expected = self._expected_at(data, old)
+            if still_expected is None:
                 self.active.state = WarningState.UNCERTAIN
                 return
-            still_expected = (
-                (replacement != self.noise)
-                if self.quiet
-                else (replacement == self.noise)
-            )
             if still_expected and (not start or start > old):
                 self.active.state = WarningState.UNCERTAIN
                 return
@@ -531,6 +545,18 @@ class _Warning:
         else:
             slot = next_noise_slot(data, self.noise, now)
             start = slot_start_datetime(slot) if slot else None
+        if self.active and self.active.state == WarningState.AWAITING_CONFIRMATION:
+            linked = self.active.previous_starts
+            # The clock alone cannot move a notice to another phase.
+            if (
+                start not in linked
+                and self._expected_at(data, self.active.start) is not False
+            ):
+                return
+            if start is None or start > max(linked):
+                # Close the old cycle. A separate phase can still earn its
+                # own warning below if it has entered a configured window.
+                self.revise(data, None, None, definite=False)
         # A cancellation covers the entire warning, including earlier
         # announced starts that already consumed their threshold receipts.
         returning = next(

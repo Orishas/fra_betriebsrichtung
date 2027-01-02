@@ -45,6 +45,7 @@ async def async_get_config_entry_diagnostics(
         "data": None
         if data is None
         else {
+            **data.provenance,
             "matching_samples": data.verification[0],
             "verified_samples": data.verification[1],
             "current_direction": data.current_direction,

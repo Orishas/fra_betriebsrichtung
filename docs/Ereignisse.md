@@ -66,6 +66,7 @@ stateDiagram-v2
     cancelled --> announced : zugehöriger zukünftiger Beginn kehrt zurück
     announced --> awaiting_confirmation : vorgezogener Beginn verstrichen, späterer Termin offen
     uncertain --> awaiting_confirmation : vorgezogener Beginn verstrichen, späterer Termin offen
+    awaiting_confirmation --> cancelled : eindeutiger Gegenbeleg ohne passenden Ersatz
     awaiting_confirmation --> announced : neuer Beginn
     awaiting_confirmation --> [*] : Wechsel bestätigt oder Frist abgelaufen
     announced --> [*] : Beginn erreicht
@@ -138,11 +139,32 @@ Warnung bleiben bis zum letzten Termin gespeichert. Ein unabhängiger Beginn
 startet einen neuen Verlauf. Frühere Versionen haben ältere Termine unter
 Umständen nicht gespeichert. Diese lassen sich beim Update nicht nachholen.
 
+### Wenn eine Meldung stehen bleibt
+
+Eine angekündigte Phase rückt von 14 Uhr auf 13:45 Uhr vor. Eine weitere
+Phase ab 17 Uhr steht schon in der Prognose. Bleibt der Wechsel um 13:45 Uhr
+aus, verschiebt der Minutentakt die Warnung nicht auf 17 Uhr.
+
+- Bei einer Lücke oder unveränderter Prognose bleibt die Warnung offen.
+  Die Diagnose zeigt unter `active_warning.confirmation_deadline` die
+  letzte zugehörige Startzeit, hier 14 Uhr.
+- Widerspricht die Prognose dem vorgezogenen Beginn eindeutig und fehlt
+  bis zur Frist ein Ersatz, folgt `*_warning_cancelled`. Eine spätere
+  eigenständige Phase erhält im Warnfenster eine neue ID.
+- Kehrt der ursprüngliche Termin vor der Frist zurück, folgt ohne Absage
+  `*_rescheduled`, nach einer Absage `*_warning_restored`.
+
+Prüfe in der Automationsspur die ID und den Absagetrigger. Ein bloßer
+Fristablauf löscht keine dauerhafte Benachrichtigung. Bleibt eine erste
+Warnung aus, prüfe die bestätigte Richtung und die beim Start bereits
+erreichten Schwellen. Ein Tausch von Haupt- und Zusatzwarnzeit setzt beide
+Warnarten zurück, auch wenn die Minutenwerte insgesamt gleich bleiben.
+
 Die Diagnose enthält unter `active_warning` die Art, den Zustand, die
 Revision, den aktuellen Beginn, die Anzahl anderer bisheriger Startzeiten
 (`previous_start_count`) und die bereits berücksichtigten Vorlaufzeiten
 für diesen Beginn (`sent_thresholds`, Minuten). Ohne aktive Warnung ist der
-Wert null. Die ID und frühere Zeitstempel werden ausgelassen.
+Wert null. Die ID und die vollständige Liste früherer Termine bleiben verborgen.
 
 ## Eine Benachrichtigung je Warnung
 

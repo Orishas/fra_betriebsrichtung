@@ -135,6 +135,13 @@ The headline flags active transitions, conflicts and gaps. A countdown
 requires continuous coverage up to the expected change.
 Times follow the browser calendar, including daylight saving changes.
 
+When providers differ, the footer pairs each provider with its own publication
+time if available. The current and forecast sensors expose `current_source`,
+`forecast_source`, `current_last_update` and `forecast_last_update` when known.
+Use these fields for provider-specific timestamps. The legacy `source` and
+`last_update` describe the combined result. A missing wind-model timestamp
+stays blank even when Umwelthaus has published a time.
+
 The aircraft diagram is schematic. The progress bar shows elapsed time from
 the reported start to the next expected change when coverage is continuous.
 Phase durations are lower bounds if the forecast ends mid-phase. The footer
