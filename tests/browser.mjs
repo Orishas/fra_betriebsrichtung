@@ -160,7 +160,7 @@ try {
     const footer = card.locator(".footer");
     assert.match(
       await footer.innerText(),
-      /Betrieb · Umwelthaus · 09.07.2026 10:00/,
+      /Betrieb · Umwelthaus ·\s09.07.2026\s10:00/,
     );
     assert.match(
       await footer.innerText(),
@@ -178,11 +178,34 @@ try {
     });
     assert.match(
       await footer.innerText(),
-      /Prognose · betriebsrichtungsprognose.de · 09.07.2026 10:15/,
+      /Prognose · betriebsrichtungsprognose.de ·\s09.07.2026\s10:15/,
     );
     assert(await footer.evaluate((el) => el.scrollWidth <= el.clientWidth));
     await audit();
     await snap("dated-sources");
+    await card.evaluate((c) => {
+      const attr =
+        c._hass.states["sensor.fra_betriebsrichtung_forecast"].attributes;
+      delete attr.current_last_update;
+      delete attr.forecast_last_update;
+      c._render();
+    });
+    assert.doesNotMatch(await footer.innerText(), /10:00|10:15|undefined|null/);
+    await snap("undated");
+    await card.evaluate((c) => {
+      const attr =
+        c._hass.states["sensor.fra_betriebsrichtung_forecast"].attributes;
+      attr.forecast_source = "Umwelthaus";
+      attr.forecast_last_update = "09.07.2026 10:15";
+      c._render();
+    });
+    assert.match(
+      await footer.innerText(),
+      /Prognose · Umwelthaus ·\s09.07.2026\s10:15/,
+    );
+    assert.doesNotMatch(await footer.innerText(), /Betrieb ·|10:00/);
+    await audit();
+    await snap("provider");
     await page.selectOption("#sample", { index: 2 });
     assert.match(await card.locator(".footer").innerText(), /Ersatzquelle/);
     await page.selectOption("#sample", { index: 3 });

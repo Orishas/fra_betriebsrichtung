@@ -272,10 +272,6 @@ class FraViews extends FraTimeline {
     }
     const attr = forecast.attributes;
     const source = attr.forecast_source ?? attr.source;
-    const separate =
-      attr.forecast_source &&
-      attr.current_source &&
-      attr.current_source !== source;
     const lastUpdate = attr.forecast_source
       ? attr.forecast_last_update
       : attr.last_update;
@@ -284,28 +280,38 @@ class FraViews extends FraTimeline {
     const stale = updated && Date.now() - updated.getTime() > 6 * 3600000;
     const parts = [];
     if (["unavailable", "unknown"].includes(forecast.state)) return "";
-    if (separate) {
-      if (this._config.include_current)
+    if (attr.forecast_source) {
+      const row = (label, provider, stamp) =>
+        label +
+        " · " +
+        provider +
+        (stamp
+          ? " ·\u00a0" + String(stamp).replace(/ (\d\d:\d\d)$/, "\u00a0$1")
+          : "");
+      if (
+        this._config.include_current &&
+        attr.current_source &&
+        (attr.current_source !== source || attr.current_last_update)
+      )
         parts.push(
-          localeText(hass, "Betrieb · ", "Operation · ") +
-            attr.current_source +
-            (attr.current_last_update ? " · " + attr.current_last_update : ""),
+          row(
+            localeText(hass, "Betrieb", "Operation"),
+            attr.current_source,
+            attr.current_last_update,
+          ),
         );
       parts.push(
-        localeText(hass, "Prognose · ", "Forecast · ") +
-          source +
-          (lastUpdate ? " · " + lastUpdate : ""),
+        row(localeText(hass, "Prognose", "Forecast"), source, lastUpdate),
       );
     } else {
       if (String(source).includes("betriebsrichtungsprognose.de"))
         parts.push(localeText(hass, "Ersatzquelle", "Fallback"));
       if (source) parts.push(String(source));
-    }
-    if (lastUpdate && !separate) {
-      parts.push(
-        localeText(hass, "Quellenstand ", "Published ") +
-          String(lastUpdate).replace(/ (\d\d:\d\d)$/, "\u00a0$1"),
-      );
+      if (lastUpdate)
+        parts.push(
+          localeText(hass, "Quellenstand ", "Published ") +
+            String(lastUpdate).replace(/ (\d\d:\d\d)$/, "\u00a0$1"),
+        );
     }
     if (updated) {
       const age = (Date.now() - updated) / MINUTE_MS;

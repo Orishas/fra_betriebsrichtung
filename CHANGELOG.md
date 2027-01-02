@@ -1,5 +1,15 @@
 # Changes since v0.7.4
 
+## 1.0.8
+
+- A pending early start can coexist with a new noise or quiet advisory.
+  Keep separate IDs and revisions across restarts and report all open cycles
+  in diagnostics.
+- Show a publication time only for the provider and data it describes.
+- Reject nonexistent Berlin times and resolve ambiguous wind-model times
+  only with consistent neighbouring samples.
+- Correct the upgrade guide and document parallel notifications.
+
 ## 1.0.7
 
 - Keep an unconfirmed early start separate from a later independent phase.

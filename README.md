@@ -142,6 +142,14 @@ Use these fields for provider-specific timestamps. The legacy `source` and
 `last_update` describe the combined result. A missing wind-model timestamp
 stays blank even when Umwelthaus has published a time.
 
+Umwelthaus publishes a forecast timestamp. It supplies no separate publication
+time for the observed direction, so `current_last_update` stays absent.
+`current_since_start` is when the direction began. `last_success` is the
+integration fetch time. A local time skipped by the Berlin spring transition
+is invalid. For a repeated hour the wind model needs an unambiguous three-hour
+neighbour to identify the instant. Otherwise the sample is omitted. An
+ambiguous observation start leaves the duration unknown.
+
 The aircraft diagram is schematic. The progress bar shows elapsed time from
 the reported start to the next expected change when coverage is continuous.
 Phase durations are lower bounds if the forecast ends mid-phase. The footer
@@ -317,6 +325,9 @@ reloads with the same settings. A gap can make a warning uncertain. The warning
 sensor exposes the active ID, revision, kind, start and state.
 After an earlier start passes without a switch, `awaiting_confirmation`
 keeps the warning open while a previously announced later start is pending.
+A second independent phase can trigger its own warning while the earlier
+one awaits confirmation. The sensor prioritizes the upcoming warning.
+Diagnostics list both under `active_warnings` and give `active_warning_count`.
 Use `warning_starts_in_minutes` with `warning_start` for the announced phase.
 The original `starts_in_minutes` still tracks the next noise slot. The two
 can differ during uncertain forecasts or quiet advisories.

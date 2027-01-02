@@ -1,6 +1,6 @@
 # Upgrading and validating FRA Betriebsrichtung
 
-## Upgrade from v0.7.4, v1.0.0, v1.0.1, v1.0.2, v1.0.3, v1.0.4, v1.0.5 or v1.0.6
+## Upgrade from v0.7.4, v1.0.0, v1.0.1, v1.0.2, v1.0.3, v1.0.4, v1.0.5, v1.0.6 or v1.0.7
 
 1. Back up the Home Assistant configuration and local storage. Record the current
    entity IDs, direction option, warning window and any custom card settings.
@@ -9,7 +9,9 @@
    Assistant and refresh the browser cache.
 3. Compare the original entity IDs and options. The version-1 list of observed
    periods remains readable. No additional warning thresholds are enabled by
-   default. Forecast verification starts empty and needs future observations.
+   default. An upgrade retains valid prediction samples in the existing entry.
+   A new entry or an upgrade without stored samples starts empty. Removing
+   and recreating the entry also removes its prediction history.
 4. Check automations that react to every noise warning before enabling extra
    thresholds. Use the event examples in the [guide](../README.md).
 5. If the upgrade fails, restore the previous component and matching backup.
@@ -25,6 +27,11 @@ separate transition table for waiting, cancellation and return. It checks
 event order, every payload field, silent ticks and reloads for both kinds.
 The v1 store now records `primary_minutes`. Older records use the quiet
 tracker's single window to recover that setting.
+
+Version 1.0.8 reads all open records from the existing v1 alerts list,
+including a single pending alert from earlier versions. A Core test saves
+two open alerts to disk and reloads them. The overlap reference checks
+60 combinations of direction, lead times, follow-up starts and restarts.
 
 ## Data flow
 
